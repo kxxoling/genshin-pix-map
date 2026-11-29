@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
+import { isUnderground } from '@/data/floors'
 import {
   type OfficialLabel,
   type OfficialPoint,
@@ -83,7 +84,8 @@ function buildCatalog(
   return { slug, meta, source: createOfficialTileSource(meta, slug), groups, points }
 }
 
-// Derive markers from the selected labels: filtering + conversion are sync; the icon atlas builds async (kind = atlas frame index)
+// The markers of the selected types, on every level: filtering and conversion are sync; the icon
+// atlas builds async (kind = atlas frame index)
 export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelIds: number[]) {
   const key = useMemo(
     () => [...selectedLabelIds].sort((a, b) => a - b).join(','),
@@ -118,20 +120,18 @@ export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelId
     if (!catalog || !atlasQuery.data) return []
     const idSet = new Set(selectedLabelIds)
     const { kindByLabel } = atlasQuery.data
-    return (
-      catalog.points
-        // z != 0 marks underground floors; only the surface renders until floor switching exists (else markers land in the sea)
-        .filter((p) => idSet.has(p.labelId) && !p.z)
-        .map((p) => {
-          const pixel = gameToPixel(catalog.meta, p.x, p.y)
-          return {
-            id: `off-${p.id}`,
-            kind: kindByLabel.get(p.labelId) ?? 0,
-            x: pixel.x,
-            y: pixel.y,
-          }
-        })
-    )
+    return catalog.points
+      .filter((p) => idSet.has(p.labelId))
+      .map((p) => {
+        const pixel = gameToPixel(catalog.meta, p.x, p.y)
+        return {
+          id: `off-${p.id}`,
+          kind: kindByLabel.get(p.labelId) ?? 0,
+          x: pixel.x,
+          y: pixel.y,
+          underground: isUnderground(p),
+        }
+      })
   }, [catalog, selectedLabelIds, atlasQuery.data])
 
   return { markers, atlas: atlasQuery.data?.atlas }

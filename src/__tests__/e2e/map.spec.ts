@@ -8,16 +8,13 @@ import {
   listedMaps,
   loadMaps,
   mapName,
+  markerTotal,
   openMap,
   test,
 } from './fixtures'
 
 // Every switcher row is a button with its name as the accessible label
 const switcher = (page: Page) => page.getByRole('navigation', { name: 'Map switcher' })
-
-// HUD text for the marker total (dev-only HUD). The lookahead stops a total from matching a
-// longer one that starts with the same digits (824 must not match 8240).
-const markerTotal = (total: number) => new RegExp(`markers \\d+ / ${total}(?!\\d)`)
 
 // The rail is English UI copy: anything but printable ASCII (letters, digits, spaces, punctuation) is out of place
 const NON_PRINTABLE_ASCII = /[^\x20-\x7E]/
