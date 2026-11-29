@@ -28,9 +28,21 @@ export type OfficialPoint = {
   labelId: number
   x: number
   y: number
+  /** Depth layer of an underwater point (the official z_level): 1/2/3 = upper/middle/lower */
   z?: number
   /** 0 or absent above ground; 1 a cave, 2 underwater, 3 a waterhole */
   iconSign?: number
+  /** The layered location the point belongs to, and the floor of it the point sits on */
+  groupId?: number
+  floorId?: number
+}
+
+// A layered location and its floors as the snapshot defines them (floors.json), top floor first
+export type FloorGroupSnapshot = {
+  id: number
+  name: string
+  groundName: string
+  floors: { id: number; name: string; short?: string }[]
 }
 
 export function snapshotBase(slug: string): string {
@@ -81,6 +93,24 @@ export function useOfficialPoints(slug: string) {
   return useQuery({
     queryKey: ['official', slug, 'points'],
     queryFn: () => fetchJson<OfficialPoint[]>(`${snapshotBase(slug)}/points.json`),
+    staleTime: Infinity,
+  })
+}
+
+// The floor definitions of a map, or null when the snapshot has none (it predates floors.json, or
+// the map has no layered locations): the floors are then inferred from the points alone.
+export function useFloorGroups(slug: string) {
+  return useQuery({
+    queryKey: ['official', slug, 'floors'],
+    queryFn: async () => {
+      const res = await fetch(`${snapshotBase(slug)}/floors.json`)
+      if (res.status === 404 || !res.headers.get('content-type')?.includes('json')) {
+        return null
+      }
+      if (!res.ok) throw new Error(`snapshot floors.json failed to load: HTTP ${res.status}`)
+      const defs = (await res.json()) as FloorGroupSnapshot[]
+      return defs.length > 0 ? defs : null
+    },
     staleTime: Infinity,
   })
 }

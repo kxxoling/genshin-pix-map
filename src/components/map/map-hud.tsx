@@ -7,7 +7,7 @@ export function MapHud() {
 
   if (!stats) return null
   return (
-    <div className="pointer-events-none absolute bottom-3 right-3 space-y-0.5 rounded-md bg-black/50 px-3 py-2 text-right font-mono text-xs leading-relaxed text-neutral-100 backdrop-blur-sm">
+    <div className="pointer-events-none absolute right-3 bottom-3 space-y-0.5 rounded-md bg-black/50 px-3 py-2 text-right font-mono text-xs leading-relaxed text-neutral-100 backdrop-blur-sm">
       <div>
         zoom {stats.zoom.toFixed(2)} · {stats.renderer}
       </div>

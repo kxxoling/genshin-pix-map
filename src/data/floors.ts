@@ -1,12 +1,144 @@
-// Where a point sits vertically, above ground or underground. Pure logic: no React and no
-// renderer.
+// Where a point sits vertically: on the surface, on a floor of a layered location, or underground
+// elsewhere. Pure logic: no React and no renderer.
 
 // The slice of a point the level rules read
 export type LevelPoint = {
   iconSign?: number
+  z?: number
+  groupId?: number
+  floorId?: number
+}
+
+// A layered location and its floors as the snapshot defines them (floors.json), in the order the
+// snapshot lists them, top floor first
+export type FloorDef = { id: number; name: string; short?: string }
+export type FloorGroupDef = { id: number; name: string; floors: FloorDef[] }
+
+// One floor of a layered location
+export type Floor = { id: number; name: string; code: string }
+
+// The floors of one layered location, top floor first
+export type FloorSet = { groupId: number; floors: readonly Floor[] }
+
+export type Level =
+  // Above ground; `below` is the layered location underneath, where there is one
+  | { kind: 'surface'; below?: FloorSet }
+  // A floor of a layered location; `position` counts from the top floor, starting at 1
+  | { kind: 'floor'; set: FloorSet; floor: Floor; position: number }
+  // Underground outside every layered location; `layer` is the depth layer where it has one
+  | { kind: 'underground'; layer?: number }
+
+const CN_DIGITS = '一二三四五六七八九十'
+
+// How many depth layers underwater points are stamped with (z: upper, middle, lower)
+export const DEPTH_LAYERS = 3
+
+// The level code a floor's names carry, "B2" for the second floor down: read off the short name
+// or the name. Undefined when neither carries one; the official definitions leave floors
+// without a code (梅洛彼得堡·监舍区).
+export function namedFloorCode(def: Pick<FloorDef, 'name' | 'short'>): string | undefined {
+  const short = def.short ?? ''
+  if (/^[BL]\d+$/i.test(short)) {
+    return short.toUpperCase()
+  }
+  const name = def.name ?? ''
+  const latin = name.match(/-?B(\d+)$/i)
+  if (latin) {
+    return `B${Number(latin[1])}`
+  }
+  const chinese = name.match(/([一二三四五六七八九十])层$/)
+  if (chinese) {
+    return `B${CN_DIGITS.indexOf(chinese[1]) + 1}`
+  }
+  return undefined
+}
+
+// The code of a floor whose names carry none: the lowest number none of its location's floors
+// has. In order that is the floor's position, which is how the official map numbers floors;
+// the codes of a location's floors do not always follow the order they are listed in
+function freeFloorCode(taken: ReadonlySet<string>): string {
+  let number = 1
+  while (taken.has(`B${number}`)) {
+    number++
+  }
+  return `B${number}`
 }
 
 // The official map calls a point underground whenever it carries an icon sign
 export function isUnderground(point: LevelPoint): boolean {
   return Boolean(point.iconSign)
 }
+
+// Floors of every layered location on a map. The definitions give names, codes and order;
+// whatever the points know beyond them (a floor without a definition, or every floor when the
+// snapshot has no definitions at all) is appended in id order. A floor without a code gets the
+// lowest number free in its location. Without definitions the order is therefore an approximation.
+export function buildFloorSets(
+  points: readonly LevelPoint[],
+  defs?: readonly FloorGroupDef[] | null,
+): ReadonlyMap<number, FloorSet> {
+  const sets = new Map<number, FloorSet>()
+  // The codes a location's floors have taken, for the ones that get theirs by number
+  const takenByGroup = new Map<number, Set<string>>()
+  for (const def of defs ?? []) {
+    const named = def.floors.map((floor) => namedFloorCode(floor))
+    // Every named code first, so that a floor without one never takes a sibling's
+    const taken = new Set(named.filter((code) => code !== undefined))
+    takenByGroup.set(def.id, taken)
+    sets.set(def.id, {
+      groupId: def.id,
+      floors: def.floors.map((floor, index) => {
+        const code = named[index] ?? freeFloorCode(taken)
+        taken.add(code)
+        return {
+          id: floor.id,
+          name: floor.name,
+          code,
+        }
+      }),
+    })
+  }
+
+  // Floors the definitions do not list, per location
+  const unlisted = new Map<number, Set<number>>()
+  for (const p of points) {
+    if (p.groupId === undefined || p.floorId === undefined) continue
+    const known = sets.get(p.groupId)?.floors.some((floor) => floor.id === p.floorId) ?? false
+    if (known) continue
+    let floors = unlisted.get(p.groupId)
+    if (!floors) {
+      floors = new Set<number>()
+      unlisted.set(p.groupId, floors)
+    }
+    floors.add(p.floorId)
+  }
+  for (const [groupId, floorIds] of unlisted) {
+    const known = sets.get(groupId)?.floors ?? []
+    const taken = takenByGroup.get(groupId) ?? new Set<string>()
+    const extra = [...floorIds]
+      .sort((a, b) => a - b)
+      .map((id) => {
+        const code = freeFloorCode(taken)
+        taken.add(code)
+        return { id, name: '', code }
+      })
+    sets.set(groupId, { groupId, floors: [...known, ...extra] })
+  }
+  return sets
+}
+
+export function levelOf(point: LevelPoint, sets: ReadonlyMap<number, FloorSet>): Level {
+  const set = point.groupId !== undefined ? sets.get(point.groupId) : undefined
+  if (!isUnderground(point)) {
+    return set ? { kind: 'surface', below: set } : { kind: 'surface' }
+  }
+  const position = set?.floors.findIndex((floor) => floor.id === point.floorId) ?? -1
+  if (set && position >= 0) {
+    return { kind: 'floor', set, floor: set.floors[position], position: position + 1 }
+  }
+  return { kind: 'underground', layer: point.z || undefined }
+}
+
+// The top-level label group of every teleport point (传送点): waypoints, statues, domains and
+// the like. Tapping one is for going there, not for picking it up: it cannot be collected.
+export const TELEPORT_GROUP_ID = 1

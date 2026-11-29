@@ -3,8 +3,10 @@ import { isDefaultSelectionNeeded, LayerPanel } from '@/components/map/layer-pan
 import { MapCanvas, type MapCanvasHandle } from '@/components/map/map-canvas'
 import { MapHud } from '@/components/map/map-hud'
 import { MapSwitcher } from '@/components/map/map-switcher'
+import { MarkerPanel } from '@/components/map/marker-panel'
 import { useActiveMap } from '@/components/map/use-active-map'
 import { useRegionFlight } from '@/components/map/use-region-flight'
+import { useSelectedMarker } from '@/components/map/use-selected-marker'
 import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
 import { homeView } from '@/render/official-tiles'
@@ -22,7 +24,8 @@ function MapScene() {
   const setStats = useMapUiStore((s) => s.setStats)
   const selectedLabelIds = useMapUiStore((s) => s.selectedItemIdsByMap[slug]) ?? NO_IDS
 
-  const { markers, atlas } = useSelectedMarkers(catalog, selectedLabelIds)
+  const { markers, atlas, pointsById } = useSelectedMarkers(catalog, selectedLabelIds)
+  const selected = useSelectedMarker(catalog, pointsById)
   useDefaultSelection(catalog, slug)
 
   const checkedIds = useMemo(() => new Set(Object.keys(checkedMarkerIds)), [checkedMarkerIds])
@@ -35,13 +38,13 @@ function MapScene() {
   useRegionFlight(canvasRef, catalog)
 
   const handleStats = useCallback((stats: MapStats) => setStats(stats), [setStats])
-  // Tap marker = toggle collected (persisted) + show selection in the HUD
+  // A tap selects; collecting is a deliberate act in the marker's panel, not a side effect of
+  // having looked at it
   const handleMarkerTap = useCallback((marker: MapMarker | undefined) => {
-    const store = useMapUiStore.getState()
-    store.setSelectedMarker(marker?.id ?? null)
-    if (marker) {
-      store.toggleMarkerCheck(marker.id)
-    }
+    useMapUiStore.getState().setSelectedMarker(marker?.id ?? null)
+  }, [])
+  const handleDeselect = useCallback(() => {
+    useMapUiStore.getState().setSelectedMarker(null)
   }, [])
 
   if (maps.isPending || isPending) {
@@ -72,6 +75,17 @@ function MapScene() {
       />
       <LayerPanel key={`layers-${slug}`} catalog={catalog} selectedLabelIds={selectedLabelIds} />
       <MapSwitcher />
+      {selected ? (
+        <MarkerPanel
+          name={selected.name}
+          icon={selected.icon}
+          level={selected.level}
+          collectible={selected.collectible}
+          checked={checkedMarkerIds[selected.id] === true}
+          onCheckedChange={() => useMapUiStore.getState().toggleMarkerCheck(selected.id)}
+          onClose={handleDeselect}
+        />
+      ) : null}
       {/* The debug HUD is dev-only */}
       {import.meta.env.DEV ? <MapHud /> : null}
     </div>

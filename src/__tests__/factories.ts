@@ -1,3 +1,4 @@
+import type { OfficialPoint } from '@/data/official-data'
 import type { OfficialMeta } from '@/render/official-tiles'
 import type { MapMarker, TileGeom } from '@/render/types'
 
@@ -18,6 +19,13 @@ export function buildMeta(overrides: MetaOverrides = {}): OfficialMeta {
     tileUrlTemplate: 'tiles/{x}_{y}_{suffix}.webp',
     ...overrides,
   }
+}
+
+type PointOverrides = Partial<OfficialPoint>
+
+// Defaults to a teleport waypoint (传送锚点, label 3) at the game origin, above ground
+export function buildPoint(overrides: PointOverrides = {}): OfficialPoint {
+  return { id: 1, labelId: 3, x: 0, y: 0, ...overrides }
 }
 
 type MarkerOverrides = Partial<MapMarker>
