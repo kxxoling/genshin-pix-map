@@ -10,6 +10,9 @@ const MARKER_SCREEN_SIZE = 28
 const HIT_RADIUS_PX = 22
 // Spatial-hash cell size (zoom-0 world px)
 const HASH_CELL = 64
+// Underground markers are darkened to this share of the icon's colour, with a slight cool cast:
+// brightness tells the two apart at a glance, while alpha stays free to mean "collected"
+const UNDERGROUND_TINT = 0x8f96ab
 
 // Marker layer: batched ParticleContainer rendering + spatial-hash culling and hit-testing
 // (ParticleContainer has no events or bounds; this layer implements interaction and culling itself)
@@ -168,6 +171,8 @@ export class MarkerLayer {
           y: marker.y,
           anchorX: 0.5,
           anchorY: 0.5,
+          // tint is a static attribute for this container: buildParticles ends with update()
+          tint: marker.underground ? UNDERGROUND_TINT : 0xffffff,
           alpha: this.checkedIds.has(marker.id) ? 0.4 : 1,
         }),
       )

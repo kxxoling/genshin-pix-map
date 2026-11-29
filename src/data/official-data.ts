@@ -29,6 +29,8 @@ export type OfficialPoint = {
   x: number
   y: number
   z?: number
+  /** 0 or absent above ground; 1 a cave, 2 underwater, 3 a waterhole */
+  iconSign?: number
 }
 
 export function snapshotBase(slug: string): string {

@@ -14,29 +14,40 @@ declare global {
   }
 }
 
+// HUD text for the marker total (dev-only HUD). The lookahead stops a total from matching a
+// longer one that starts with the same digits (824 must not match 8240).
+export const markerTotal = (total: number) => new RegExp(`markers \\d+ / ${total}(?!\\d)`)
+
 // ---- Snapshot-derived expectations (auto-follow snapshot updates) ----
 
 const SNAPSHOT_ROOT = resolve(import.meta.dirname, '../../../public/map-data/data')
 
 type SnapshotLabel = { id: number; name: string; children?: SnapshotLabel[] }
-type SnapshotPoint = { labelId: number; z?: number }
+export type SnapshotPoint = { labelId: number; z?: number; iconSign?: number }
 type SnapshotMap = { id: number; slug: string; name: string }
+
+// The snapshot does not change during a run: parse each file once
+const files = new Map<string, unknown>()
+function loadJson<T>(relative: string): T {
+  let parsed = files.get(relative) as T | undefined
+  if (!parsed) {
+    parsed = JSON.parse(readFileSync(resolve(SNAPSHOT_ROOT, relative), 'utf8')) as T
+    files.set(relative, parsed)
+  }
+  return parsed
+}
 
 // The label tree is identical in every map directory
 function loadLabels(): SnapshotLabel[] {
-  return JSON.parse(
-    readFileSync(resolve(SNAPSHOT_ROOT, 'teyvat/labels.json'), 'utf8'),
-  ) as SnapshotLabel[]
+  return loadJson<SnapshotLabel[]>('teyvat/labels.json')
 }
 
 function loadPoints(slug: string): SnapshotPoint[] {
-  return JSON.parse(
-    readFileSync(resolve(SNAPSHOT_ROOT, slug, 'points.json'), 'utf8'),
-  ) as SnapshotPoint[]
+  return loadJson<SnapshotPoint[]>(`${slug}/points.json`)
 }
 
 export function loadMaps(): SnapshotMap[] {
-  return JSON.parse(readFileSync(resolve(SNAPSHOT_ROOT, 'maps.json'), 'utf8')) as SnapshotMap[]
+  return loadJson<SnapshotMap[]>('maps.json')
 }
 
 // The name the switcher rail shows for a map: the app's display name, not the snapshot's
@@ -83,24 +94,29 @@ export function expectActiveMap(page: Page, slug: string): Promise<void> {
     .toBe(slug)
 }
 
-// Expected count for the default selection (all leaves of the first group) on a map
-export function expectedDefaultMarkerCount(slug = 'teyvat'): number {
-  const labels = loadLabels()
-  const points = loadPoints(slug)
-  const first = labels.find((l) => (l.children ?? []).length > 0)
+// ---- Markers ----
+
+// The points a map opens with: every level of the first label group, as in the app
+export function defaultSelectionPoints(slug = TEYVAT): SnapshotPoint[] {
+  const first = loadLabels().find((l) => (l.children ?? []).length > 0)
   const ids = new Set(first?.children?.map((c) => c.id) ?? [])
-  // Mirror the app: filter out underground-floor points
-  return points.filter((p) => ids.has(p.labelId) && !p.z).length
+  return loadPoints(slug).filter((p) => ids.has(p.labelId))
 }
 
-// Point count for a label name (leaf names are globally unique)
+export function expectedDefaultMarkerCount(slug = TEYVAT): number {
+  return defaultSelectionPoints(slug).length
+}
+
+// The points of a label on a map (leaf names are globally unique)
+export function pointsOfLabel(slug: string, labelName: string): SnapshotPoint[] {
+  const leaf = loadLabels()
+    .flatMap((top) => top.children ?? [])
+    .find((c) => c.name === labelName)
+  if (!leaf) return []
+  return loadPoints(slug).filter((p) => p.labelId === leaf.id)
+}
+
+// Point count on Teyvat for a label name
 export function labelPointCount(labelName: string): number {
-  const points = loadPoints('teyvat')
-  for (const top of loadLabels()) {
-    const leaf = (top.children ?? []).find((c) => c.name === labelName)
-    if (leaf) {
-      return points.filter((p) => p.labelId === leaf.id && !p.z).length
-    }
-  }
-  return 0
+  return pointsOfLabel(TEYVAT, labelName).length
 }

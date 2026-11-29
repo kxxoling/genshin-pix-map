@@ -1,5 +1,5 @@
 import type { OfficialMeta } from '@/render/official-tiles'
-import type { TileGeom } from '@/render/types'
+import type { MapMarker, TileGeom } from '@/render/types'
 
 // Test data factories: build only the fields an assertion cares about, the rest get defaults.
 
@@ -18,6 +18,13 @@ export function buildMeta(overrides: MetaOverrides = {}): OfficialMeta {
     tileUrlTemplate: 'tiles/{x}_{y}_{suffix}.webp',
     ...overrides,
   }
+}
+
+type MarkerOverrides = Partial<MapMarker>
+
+// Defaults to a marker at the world origin, above ground
+export function buildMarker(overrides: MarkerOverrides = {}): MapMarker {
+  return { id: 'off-1', kind: 0, x: 0, y: 0, underground: false, ...overrides }
 }
 
 type TileGeomOptions = {

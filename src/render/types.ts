@@ -24,6 +24,9 @@ export type MapMarker = {
   readonly kind: number
   readonly x: number
   readonly y: number
+  // Below ground (a cave, underwater, a floor of a layered location): drawn darker than the rest,
+  // so that both can be told apart at a glance with every level on screen at once
+  readonly underground: boolean
 }
 
 export function tileKey(c: TileCoord): string {
