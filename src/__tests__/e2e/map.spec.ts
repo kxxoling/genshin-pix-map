@@ -3,6 +3,7 @@ import { REGION_PRESETS } from '../../data/map-presets'
 import {
   expect,
   expectActiveMap,
+  expectedDefaultMarkerCount,
   labelPointCount,
   listedMaps,
   loadMaps,
@@ -63,10 +64,12 @@ test('the switcher rail reads in English throughout', async ({ page }) => {
 
   await page.goto('./')
   await expect(switcher(page)).toBeVisible()
-  const rows = switcher(page).getByRole('button')
-  await expect(rows).toHaveCount(REGION_PRESETS.length + listedMaps().length)
-  for (const row of await rows.all()) {
-    expect(await row.textContent()).not.toMatch(NON_PRINTABLE_ASCII)
+  const buttons = switcher(page).getByRole('button')
+  // Every row, plus the button that folds the rail away
+  await expect(buttons).toHaveCount(REGION_PRESETS.length + listedMaps().length + 1)
+  for (const button of await buttons.all()) {
+    const text = `${await button.textContent()}${await button.getAttribute('aria-label')}`
+    expect(text).not.toMatch(NON_PRINTABLE_ASCII)
   }
 })
 
@@ -81,6 +84,43 @@ test('the rail lists every map but Teyvat, whose regions stand in for it', async
   await expect(
     switcher(page).getByRole('button', { name: mapName('teyvat'), exact: true }),
   ).toHaveCount(0)
+})
+
+// The rail sits over the map, so it can be folded to a single button and unfolded again
+test('the rail folds away and unfolds again', async ({ page }) => {
+  await page.goto('./')
+  // Open by default on a desktop viewport
+  await expect(switcher(page)).toBeVisible()
+
+  await switcher(page).getByRole('button', { name: 'Hide map switcher' }).click()
+  await expect(switcher(page)).toHaveCount(0)
+  const show = page.getByRole('button', { name: 'Show map switcher' })
+  await expect(show).toBeVisible()
+
+  await show.click()
+  await expect(switcher(page)).toBeVisible()
+  await expect(
+    switcher(page).getByRole('button', { name: mapName('enkanomiya'), exact: true }),
+  ).toBeVisible()
+})
+
+// Below 768px the rail would cover about a third of the map, so there it starts folded
+test.describe('on a small screen', () => {
+  test.use({ viewport: { width: 600, height: 900 } })
+
+  test('the rail starts folded and still switches maps once unfolded', async ({ page }) => {
+    await page.goto('./')
+    const show = page.getByRole('button', { name: 'Show map switcher' })
+    await expect(show).toBeVisible()
+    await expect(switcher(page)).toHaveCount(0)
+
+    await show.click()
+    await expect(switcher(page)).toBeVisible()
+    await openMap(page, 'enkanomiya')
+    await expect(page.getByText(markerTotal(expectedDefaultMarkerCount('enkanomiya')))).toBeVisible(
+      { timeout: 30_000 },
+    )
+  })
 })
 
 test('switching to a standalone map loads its markers, and the choice survives reload', async ({

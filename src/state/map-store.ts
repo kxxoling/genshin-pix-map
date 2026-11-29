@@ -11,6 +11,10 @@ type MapUiState = {
   selectedMarkerId: string | null
   // Region picked from another map: Teyvat opens, then flies there once its renderer is ready
   pendingRegionId: string | null
+  // Whether the switcher rail is unfolded. Kept here rather than in the rail itself: switching
+  // to a map that is not loaded yet swaps the whole scene for a loading screen, and a value
+  // local to the rail would reset with it
+  railOpen: boolean
   // Persisted: active map, per-map layer selection and collected checks
   activeMapSlug: string
   selectedItemIdsByMap: Record<string, number[]>
@@ -23,7 +27,12 @@ type MapUiState = {
   toggleItem: (itemId: number) => void
   toggleMarkerCheck: (markerId: string) => void
   setItemSelection: (ids: number[]) => void
+  setRailOpen: (open: boolean) => void
 }
+
+// The rail starts open on a desktop screen and folded below 768px, where it would cover about a
+// third of the map; the layer panel opens by the same threshold
+const RAIL_OPEN_AT_START = typeof window !== 'undefined' && window.innerWidth >= 768
 
 // The layer selection belongs to the active map: maps share label ids but differ wildly in
 // which types they contain, so a selection carried across would show empty or missing rows
@@ -59,6 +68,7 @@ export const useMapUiStore = create<MapUiState>()(
       stats: null,
       selectedMarkerId: null,
       pendingRegionId: null,
+      railOpen: RAIL_OPEN_AT_START,
       activeMapSlug: TEYVAT_SLUG,
       selectedItemIdsByMap: {},
       checkedMarkerIds: {},
@@ -107,6 +117,7 @@ export const useMapUiStore = create<MapUiState>()(
           return { checkedMarkerIds: next }
         }),
       setItemSelection: (ids) => set((s) => withSelection(s, ids)),
+      setRailOpen: (railOpen) => set({ railOpen }),
     }),
     {
       name: 'genshin-map-ui',
