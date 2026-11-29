@@ -9,6 +9,8 @@ type MapUiState = {
   // Runtime mirrors (not persisted)
   stats: MapStats | null
   selectedMarkerId: string | null
+  // Region picked from another map: Teyvat opens, then flies there once its renderer is ready
+  pendingRegionId: string | null
   // Persisted: active map, per-map layer selection and collected checks
   activeMapSlug: string
   selectedItemIdsByMap: Record<string, number[]>
@@ -16,6 +18,8 @@ type MapUiState = {
   setStats: (stats: MapStats) => void
   setSelectedMarker: (id: string | null) => void
   setActiveMap: (slug: string) => void
+  goToRegion: (regionId: string) => void
+  consumePendingRegion: () => string | null
   toggleItem: (itemId: number) => void
   toggleMarkerCheck: (markerId: string) => void
   setItemSelection: (ids: number[]) => void
@@ -51,18 +55,39 @@ export function migrateMapUiState(persisted: unknown, version: number): Record<s
 // persist keeps only user state (active map/selection/checks); runtime mirrors like stats stay in memory
 export const useMapUiStore = create<MapUiState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
       stats: null,
       selectedMarkerId: null,
+      pendingRegionId: null,
       activeMapSlug: TEYVAT_SLUG,
       selectedItemIdsByMap: {},
       checkedMarkerIds: {},
       setStats: (stats) => set({ stats }),
       setSelectedMarker: (selectedMarkerId) => set({ selectedMarkerId }),
       setActiveMap: (activeMapSlug) =>
-        set((s) =>
-          s.activeMapSlug === activeMapSlug ? {} : { activeMapSlug, selectedMarkerId: null },
-        ),
+        set((s) => {
+          if (s.activeMapSlug === activeMapSlug) return {}
+          // Leaving Teyvat abandons a pending region so it cannot fire on another map
+          return {
+            activeMapSlug,
+            selectedMarkerId: null,
+            pendingRegionId: activeMapSlug === TEYVAT_SLUG ? s.pendingRegionId : null,
+          }
+        }),
+      // Jump to a Teyvat region: fly right away when already there, otherwise switch first and
+      // let the Teyvat renderer pick the region up once it is ready
+      goToRegion: (regionId) =>
+        set({
+          pendingRegionId: regionId,
+          activeMapSlug: TEYVAT_SLUG,
+          selectedMarkerId: null,
+        }),
+      // Hands the pending region over exactly once
+      consumePendingRegion: () => {
+        const id = get().pendingRegionId
+        if (id !== null) set({ pendingRegionId: null })
+        return id
+      },
       toggleItem: (itemId) =>
         set((s) => {
           const current = s.selectedItemIdsByMap[s.activeMapSlug] ?? []

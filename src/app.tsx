@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useEffect, useMemo, useRef } from 'react'
 import { isDefaultSelectionNeeded, LayerPanel } from '@/components/map/layer-panel'
-import { MapCanvas } from '@/components/map/map-canvas'
+import { MapCanvas, type MapCanvasHandle } from '@/components/map/map-canvas'
 import { MapHud } from '@/components/map/map-hud'
 import { MapSwitcher } from '@/components/map/map-switcher'
 import { useActiveMap } from '@/components/map/use-active-map'
+import { useRegionFlight } from '@/components/map/use-region-flight'
 import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
 import { homeView } from '@/render/official-tiles'
@@ -25,11 +26,13 @@ function MapScene() {
   useDefaultSelection(catalog, slug)
 
   const checkedIds = useMemo(() => new Set(Object.keys(checkedMarkerIds)), [checkedMarkerIds])
+  const canvasRef = useRef<MapCanvasHandle>(null)
   // Opening a map shows it whole (small maps fit; Teyvat stops at its min zoom)
   const initialView = useMemo(
     () => (catalog ? homeView(catalog.meta, viewportSize()) : undefined),
     [catalog],
   )
+  useRegionFlight(canvasRef, catalog)
 
   const handleStats = useCallback((stats: MapStats) => setStats(stats), [setStats])
   // Tap marker = toggle collected (persisted) + show selection in the HUD
@@ -58,6 +61,7 @@ function MapScene() {
     <div className="relative h-full w-full overflow-hidden bg-[#10141f]">
       <MapCanvas
         key={`canvas-${slug}`}
+        handleRef={canvasRef}
         source={catalog.source}
         markers={markers}
         atlas={atlas}

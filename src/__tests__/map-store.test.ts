@@ -44,6 +44,7 @@ describe('map store selection', () => {
     useMapUiStore.setState({
       activeMapSlug: TEYVAT_SLUG,
       selectedItemIdsByMap: {},
+      pendingRegionId: null,
       checkedMarkerIds: {},
       selectedMarkerId: null,
     })
@@ -66,6 +67,26 @@ describe('map store selection', () => {
       enkanomiya: [40],
       teyvat: [1, 2],
     })
+  })
+
+  test('goToRegion switches to Teyvat and leaves a pending region', () => {
+    useMapUiStore.getState().setActiveMap('frostmoon')
+    useMapUiStore.getState().goToRegion('liyue')
+    const state = useMapUiStore.getState()
+    expect(state.activeMapSlug).toBe(TEYVAT_SLUG)
+    expect(state.pendingRegionId).toBe('liyue')
+  })
+
+  test('the pending region is handed over exactly once', () => {
+    useMapUiStore.getState().goToRegion('inazuma')
+    expect(useMapUiStore.getState().consumePendingRegion()).toBe('inazuma')
+    expect(useMapUiStore.getState().consumePendingRegion()).toBeNull()
+  })
+
+  test('leaving Teyvat for another map drops the pending region', () => {
+    useMapUiStore.getState().goToRegion('sumeru')
+    useMapUiStore.getState().setActiveMap('temple-of-space')
+    expect(useMapUiStore.getState().pendingRegionId).toBeNull()
   })
 
   test('selecting the active map again changes nothing', () => {

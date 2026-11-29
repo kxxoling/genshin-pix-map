@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { test as base, expect } from '@playwright/test'
+import { test as base, expect, type Page } from '@playwright/test'
 import { mapDisplayName } from '../../data/map-names'
 
 // Shared E2E fixtures: import test/expect from here, never from @playwright/test directly
@@ -44,6 +44,43 @@ export function mapName(slug: string): string {
   const map = loadMaps().find((m) => m.slug === slug)
   if (!map) throw new Error(`no map named "${slug}" in the snapshot`)
   return mapDisplayName(map)
+}
+
+// ---- Driving the switcher rail ----
+
+const TEYVAT = 'teyvat'
+
+const rail = (page: Page) => page.getByRole('navigation', { name: 'Map switcher' })
+
+// The maps the rail lists: every one but Teyvat, whose regions stand in for it
+export function listedMaps(): SnapshotMap[] {
+  return loadMaps().filter((m) => m.slug !== TEYVAT)
+}
+
+// Opens a map from the rail. Teyvat has no row of its own, so one of its regions stands in for it.
+export async function openMap(page: Page, slug: string): Promise<void> {
+  if (slug === TEYVAT) {
+    await rail(page).getByRole('button', { name: 'Mondstadt', exact: true }).click()
+    await expectActiveMap(page, slug)
+    return
+  }
+  const row = rail(page).getByRole('button', { name: mapName(slug), exact: true })
+  await row.click()
+  await expect(row).toHaveAttribute('aria-current', 'true')
+}
+
+// Which map is on screen is persisted, so read it back: the rail has no row to show it for Teyvat
+export function expectActiveMap(page: Page, slug: string): Promise<void> {
+  return expect
+    .poll(() =>
+      page.evaluate(() => {
+        const stored = JSON.parse(localStorage.getItem('genshin-map-ui') ?? '{}') as {
+          state?: { activeMapSlug?: string }
+        }
+        return stored.state?.activeMapSlug
+      }),
+    )
+    .toBe(slug)
 }
 
 // Expected count for the default selection (all leaves of the first group) on a map

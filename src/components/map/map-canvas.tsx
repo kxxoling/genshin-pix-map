@@ -1,18 +1,25 @@
-import { useEffect, useRef } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import { cn } from '@/lib/utils'
+import type { CameraTarget } from '@/render/camera'
 import { MapRenderer, type MapStats } from '@/render/map-renderer'
 import type { MarkerAtlas } from '@/render/marker-atlas'
 import type { MapMarker, TileSource } from '@/render/types'
+
+// Imperative surface: camera moves go straight to the renderer, never through React state
+export type MapCanvasHandle = {
+  flyTo: (target: CameraTarget) => void
+}
 
 type MapCanvasProps = {
   source: TileSource
   markers?: MapMarker[]
   atlas?: MarkerAtlas
   checkedIds?: ReadonlySet<string>
-  initialView?: { x: number; y: number; zoom: number }
+  initialView?: CameraTarget
   className?: string
   onStats?: (stats: MapStats) => void
   onMarkerTap?: (marker: MapMarker | undefined) => void
+  handleRef?: React.Ref<MapCanvasHandle>
 }
 
 // Map canvas: React owns the container and lifecycle; the render core lives in MapRenderer.
@@ -26,12 +33,31 @@ export function MapCanvas({
   className,
   onStats,
   onMarkerTap,
+  handleRef,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const rendererRef = useRef<MapRenderer | null>(null)
   // Callbacks go through refs: registered once, they survive renderer rebuilds
   const onStatsRef = useRef(onStats)
   const onMarkerTapRef = useRef(onMarkerTap)
+
+  // A flyTo issued before the renderer finished initializing plays once it is ready.
+  // The target belongs to this MapCanvas instance, not to one effect run: StrictMode remounts
+  // the effect while the first renderer is still initializing, and the request made in between
+  // must survive that. A map switch creates a new instance (its key carries the slug), so a
+  // pending target can never leak onto another map.
+  const pendingFlyRef = useRef<CameraTarget | null>(null)
+
+  // Only refs are touched here, so the function identity is stable for the handle below
+  const flyTo = useCallback((target: CameraTarget): void => {
+    if (rendererRef.current) {
+      rendererRef.current.flyTo(target)
+      return
+    }
+    pendingFlyRef.current = target
+  }, [])
+
+  useImperativeHandle(handleRef, () => ({ flyTo }), [flyTo])
 
   useEffect(() => {
     onStatsRef.current = onStats
@@ -72,6 +98,11 @@ export function MapCanvas({
         if (checkedIdsRef.current) {
           renderer.setCheckedIds(checkedIdsRef.current)
         }
+        const pending = pendingFlyRef.current
+        if (pending) {
+          pendingFlyRef.current = null
+          renderer.flyTo(pending)
+        }
       })
       .catch((error: unknown) => {
         canvas.remove()
@@ -94,7 +125,6 @@ export function MapCanvas({
       canvas.remove()
     }
   }, [source, initialView])
-
   // markers changes sync data only; the renderer is never rebuilt
   useEffect(() => {
     markersRef.current = markers ?? []
