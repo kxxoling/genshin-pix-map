@@ -1,4 +1,10 @@
-import { gameToPixel, officialTileUrl, tileGridSize, zoomSuffix } from '@/render/official-tiles'
+import {
+  gameToPixel,
+  homeView,
+  officialTileUrl,
+  tileGridSize,
+  zoomSuffix,
+} from '@/render/official-tiles'
 import { buildMeta } from './factories'
 
 describe('official tile scheme', () => {
@@ -28,5 +34,24 @@ describe('official tile scheme', () => {
     expect(tileGridSize(meta, 0)).toEqual({ cols: 144, rows: 128 })
     expect(tileGridSize(meta, -2)).toEqual({ cols: 36, rows: 32 })
     expect(tileGridSize(meta, -4)).toEqual({ cols: 9, rows: 8 })
+  })
+})
+
+describe('homeView', () => {
+  test('centers a small map and zooms until it fits the viewport', () => {
+    // 4096x4096 (16 tiles) in a 1280x720 viewport: height-limited
+    const meta = buildMeta({ totalSize: [4096, 4096], origin: [0, 0], minZoom: -4 })
+    const view = homeView(meta, { width: 1280, height: 720 })
+    expect(view.x).toBe(2048)
+    expect(view.y).toBe(2048)
+    expect(view.zoom).toBeCloseTo(Math.log2(720 / 4096), 6)
+  })
+
+  test('a map larger than the viewport stops at minZoom (Teyvat)', () => {
+    const meta = buildMeta()
+    const view = homeView(meta, { width: 1280, height: 720 })
+    expect(view.zoom).toBe(meta.minZoom)
+    expect(view.x).toBe(36864 / 2)
+    expect(view.y).toBe(32768 / 2)
   })
 })

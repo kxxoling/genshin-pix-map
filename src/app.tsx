@@ -2,63 +2,53 @@ import { useCallback, useEffect, useMemo } from 'react'
 import { isDefaultSelectionNeeded, LayerPanel } from '@/components/map/layer-panel'
 import { MapCanvas } from '@/components/map/map-canvas'
 import { MapHud } from '@/components/map/map-hud'
-import { useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
+import { MapSwitcher } from '@/components/map/map-switcher'
+import { useActiveMap } from '@/components/map/use-active-map'
+import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
-import { gameToPixel } from '@/render/official-tiles'
+import { homeView } from '@/render/official-tiles'
 import type { MapMarker } from '@/render/types'
 import { useMapUiStore } from '@/state/map-store'
 
 export function App() {
-  return <RealMapScene />
+  return <MapScene />
 }
 
-function RealMapScene() {
-  const { data: catalog, isPending, error } = useOfficialCatalog()
-  const selectedItemIds = useMapUiStore((s) => s.selectedItemIds)
+function MapScene() {
+  const { maps, slug } = useActiveMap()
+  const { data: catalog, isPending, error } = useOfficialCatalog(slug)
   const checkedMarkerIds = useMapUiStore((s) => s.checkedMarkerIds)
   const setStats = useMapUiStore((s) => s.setStats)
-  const setSelectedMarker = useMapUiStore((s) => s.setSelectedMarker)
-  const setItemSelection = useMapUiStore((s) => s.setItemSelection)
-  const toggleMarkerCheck = useMapUiStore((s) => s.toggleMarkerCheck)
+  const selectedLabelIds = useMapUiStore((s) => s.selectedItemIdsByMap[slug]) ?? NO_IDS
 
-  const { markers, atlas } = useSelectedMarkers(catalog, selectedItemIds)
-
-  // Default-select the first group (waypoints) when nothing is persisted
-  useEffect(() => {
-    if (catalog && isDefaultSelectionNeeded(selectedItemIds)) {
-      const first = catalog.groups[0]
-      if (first && first.items.length > 0) {
-        setItemSelection(first.items.map((i) => i.id))
-      }
-    }
-  }, [catalog, selectedItemIds, setItemSelection])
+  const { markers, atlas } = useSelectedMarkers(catalog, selectedLabelIds)
+  useDefaultSelection(catalog, slug)
 
   const checkedIds = useMemo(() => new Set(Object.keys(checkedMarkerIds)), [checkedMarkerIds])
-  // Initial view near the game-coord origin (Mondstadt/Liyue border), mid zoom
+  // Opening a map shows it whole (small maps fit; Teyvat stops at its min zoom)
   const initialView = useMemo(
-    () => (catalog ? { ...gameToPixel(catalog.meta, 0, 0), zoom: -2 } : undefined),
+    () => (catalog ? homeView(catalog.meta, viewportSize()) : undefined),
     [catalog],
   )
 
   const handleStats = useCallback((stats: MapStats) => setStats(stats), [setStats])
   // Tap marker = toggle collected (persisted) + show selection in the HUD
-  const handleMarkerTap = useCallback(
-    (marker: MapMarker | undefined) => {
-      setSelectedMarker(marker?.id ?? null)
-      if (marker) {
-        toggleMarkerCheck(marker.id)
-      }
-    },
-    [setSelectedMarker, toggleMarkerCheck],
-  )
+  const handleMarkerTap = useCallback((marker: MapMarker | undefined) => {
+    const store = useMapUiStore.getState()
+    store.setSelectedMarker(marker?.id ?? null)
+    if (marker) {
+      store.toggleMarkerCheck(marker.id)
+    }
+  }, [])
 
-  if (isPending) {
+  if (maps.isPending || isPending) {
     return <StatusOverlay text="Loading map data…" />
   }
-  if (error || !catalog) {
+  const loadError = maps.error ?? error
+  if (loadError || !catalog) {
     return (
       <StatusOverlay
-        text={`Failed to load map data: ${error instanceof Error ? error.message : String(error)}`}
+        text={`Failed to load map data: ${loadError instanceof Error ? loadError.message : String(loadError)}`}
         retry
       />
     )
@@ -67,6 +57,7 @@ function RealMapScene() {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#10141f]">
       <MapCanvas
+        key={`canvas-${slug}`}
         source={catalog.source}
         markers={markers}
         atlas={atlas}
@@ -75,11 +66,32 @@ function RealMapScene() {
         onStats={handleStats}
         onMarkerTap={handleMarkerTap}
       />
-      <LayerPanel catalog={catalog} />
+      <LayerPanel key={`layers-${slug}`} catalog={catalog} selectedLabelIds={selectedLabelIds} />
+      <MapSwitcher />
       {/* The debug HUD is dev-only */}
       {import.meta.env.DEV ? <MapHud /> : null}
     </div>
   )
+}
+
+const NO_IDS: number[] = []
+
+// The map fills the viewport, so the window size is the container size
+function viewportSize() {
+  return { width: window.innerWidth, height: window.innerHeight }
+}
+
+// A map with no recorded selection gets the first group; an emptied selection is the user's choice
+function useDefaultSelection(catalog: Catalog | undefined, slug: string) {
+  const byMap = useMapUiStore((s) => s.selectedItemIdsByMap)
+  useEffect(() => {
+    if (catalog && isDefaultSelectionNeeded(byMap, slug)) {
+      const first = catalog.groups[0]
+      if (first && first.items.length > 0) {
+        useMapUiStore.getState().setItemSelection(first.items.map((i) => i.id))
+      }
+    }
+  }, [catalog, byMap, slug])
 }
 
 function StatusOverlay({ text, retry }: { text: string; retry?: boolean }) {

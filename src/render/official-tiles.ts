@@ -42,3 +42,23 @@ export function tileGridSize(meta: OfficialMeta, z: number): { cols: number; row
     rows: Math.floor((meta.totalSize[1] * scale) / 256),
   }
 }
+
+export type HomeView = { x: number; y: number; zoom: number }
+
+// View that fits the whole map in a viewport: centered on the content, at the zoom where it just
+// fits. A map larger than the viewport can fit (Teyvat) stops at minZoom and the camera
+// constraints keep the view inside the content; a small map is centered with margins.
+export function homeView(
+  meta: OfficialMeta,
+  viewport: { width: number; height: number },
+): HomeView {
+  const { cols, rows } = tileGridSize(meta, 0)
+  const width = cols * 256
+  const height = rows * 256
+  const fit = Math.log2(Math.min(viewport.width / width, viewport.height / height))
+  return {
+    x: width / 2,
+    y: height / 2,
+    zoom: Math.max(meta.minZoom, fit),
+  }
+}
