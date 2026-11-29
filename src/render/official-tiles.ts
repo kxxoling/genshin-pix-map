@@ -34,7 +34,10 @@ export function gameToPixel(meta: OfficialMeta, x: number, y: number): { x: numb
 }
 
 // Grid size (cols/rows) at a zoom; each level down halves the canvas
-export function tileGridSize(meta: OfficialMeta, z: number): { cols: number; rows: number } {
+export function tileGridSize(
+  meta: Pick<OfficialMeta, 'totalSize'>,
+  z: number,
+): { cols: number; rows: number } {
   // Each level down halves the canvas: grid = totalSize * 2^z / 256
   const scale = 2 ** z
   return {
@@ -49,7 +52,7 @@ export type HomeView = { x: number; y: number; zoom: number }
 // fits. A map larger than the viewport can fit (Teyvat) stops at minZoom and the camera
 // constraints keep the view inside the content; a small map is centered with margins.
 export function homeView(
-  meta: OfficialMeta,
+  meta: Pick<OfficialMeta, 'totalSize' | 'minZoom'>,
   viewport: { width: number; height: number },
 ): HomeView {
   const { cols, rows } = tileGridSize(meta, 0)

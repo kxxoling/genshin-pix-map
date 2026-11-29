@@ -1,10 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { isUnderground } from '@/data/floors'
+import { buildFloorSets, type FloorSet, isUnderground, TELEPORT_GROUP_ID } from '@/data/floors'
 import {
+  type FloorGroupSnapshot,
   type OfficialLabel,
   type OfficialPoint,
   resolveSnapshotPath,
+  useFloorGroups,
   useOfficialLabels,
   useOfficialMeta,
   useOfficialPoints,
@@ -33,25 +35,34 @@ export type Catalog = {
   source: TileSource
   groups: CatalogGroup[]
   points: OfficialPoint[]
+  /** Point types by label id, across every group */
+  itemByLabel: ReadonlyMap<number, CatalogItem>
+  /** The floors of every layered location on the map, by location id */
+  floorSets: ReadonlyMap<number, FloorSet>
+  /** The point types that are teleport points (传送点): tapping one switches the area on view */
+  teleportLabelIds: ReadonlySet<number>
 }
 
-// Catalog: meta + label tree (with counts) + raw points for one map; all from the local
+// Catalog: meta + label tree (with counts) + raw points + floors for one map; all from the local
 // snapshot, filtering derived client-side
 export function useOfficialCatalog(slug: string) {
   const meta = useOfficialMeta(slug)
   const labels = useOfficialLabels()
   const points = useOfficialPoints(slug)
+  const floors = useFloorGroups(slug)
 
-  const isPending = meta.isPending || labels.isPending || points.isPending
-  const error = meta.error ?? labels.error ?? points.error
+  const isPending = meta.isPending || labels.isPending || points.isPending || floors.isPending
+  const error = meta.error ?? labels.error ?? points.error ?? floors.error
 
-  // Memoized: catalog.source is a renderer lifecycle dep and must keep a stable identity
+  // Memoized: catalog.source is a renderer lifecycle dep and must keep a stable identity.
+  // The floor definitions count as loaded when the snapshot has none (data is null): the floors
+  // are then inferred from the points.
   const data = useMemo(
     () =>
-      meta.data && labels.data && points.data
-        ? buildCatalog(slug, meta.data, labels.data, points.data)
+      meta.data && labels.data && points.data && floors.isSuccess
+        ? buildCatalog(slug, meta.data, labels.data, points.data, floors.data)
         : undefined,
-    [meta.data, labels.data, points.data, slug],
+    [meta.data, labels.data, points.data, floors.isSuccess, floors.data, slug],
   )
 
   return { data, isPending, error }
@@ -62,13 +73,21 @@ function buildCatalog(
   meta: OfficialMeta,
   labels: OfficialLabel[],
   points: OfficialPoint[],
+  floorDefs: FloorGroupSnapshot[] | null,
 ): Catalog {
   const countByLabel = new Map<number, number>()
   for (const p of points) {
     countByLabel.set(p.labelId, (countByLabel.get(p.labelId) ?? 0) + 1)
   }
   const groups: CatalogGroup[] = []
+  const itemByLabel = new Map<number, CatalogItem>()
+  const teleportLabelIds = new Set<number>()
   for (const top of labels) {
+    if (top.id === TELEPORT_GROUP_ID) {
+      for (const leaf of top.children ?? []) {
+        teleportLabelIds.add(leaf.id)
+      }
+    }
     const items = (top.children ?? [])
       .map((leaf) => ({
         id: leaf.id,
@@ -79,13 +98,26 @@ function buildCatalog(
       .filter((item) => item.count > 0)
     if (items.length > 0) {
       groups.push({ id: top.id, name: top.name, items })
+      for (const item of items) {
+        itemByLabel.set(item.id, item)
+      }
     }
   }
-  return { slug, meta, source: createOfficialTileSource(meta, slug), groups, points }
+  return {
+    slug,
+    meta,
+    source: createOfficialTileSource(meta, slug),
+    groups,
+    points,
+    itemByLabel,
+    floorSets: buildFloorSets(points, floorDefs),
+    teleportLabelIds,
+  }
 }
 
 // The markers of the selected types, on every level: filtering and conversion are sync; the icon
-// atlas builds async (kind = atlas frame index)
+// atlas builds async (kind = atlas frame index). The points come back by marker id for whatever
+// has to be said about the marker the user picked.
 export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelIds: number[]) {
   const key = useMemo(
     () => [...selectedLabelIds].sort((a, b) => a - b).join(','),
@@ -96,15 +128,14 @@ export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelId
     queryKey: ['official', catalog?.slug ?? 'none', 'atlas', key],
     queryFn: async () => {
       if (!catalog) throw new Error('catalog not ready')
-      const itemById = new Map(catalog.groups.flatMap((g) => g.items.map((i) => [i.id, i])))
       const icons = selectedLabelIds
-        .map((id) => resolveSnapshotPath(itemById.get(id)?.icon ?? '', catalog.slug))
+        .map((id) => resolveSnapshotPath(catalog.itemByLabel.get(id)?.icon ?? '', catalog.slug))
         .filter(Boolean)
       const iconUrls = [...new Set(icons)]
       const { atlas, kindByUrl } = await buildIconAtlas(iconUrls)
       const kindByLabel = new Map(
         selectedLabelIds.map((id) => {
-          const icon = resolveSnapshotPath(itemById.get(id)?.icon ?? '', catalog.slug)
+          const icon = resolveSnapshotPath(catalog.itemByLabel.get(id)?.icon ?? '', catalog.slug)
           return [id, kindByUrl.get(icon) ?? 0]
         }),
       )
@@ -116,23 +147,32 @@ export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelId
     placeholderData: (prev) => prev,
   })
 
-  const markers = useMemo<MapMarker[]>(() => {
-    if (!catalog || !atlasQuery.data) return []
+  const selected = useMemo(() => {
+    if (!catalog) return undefined
     const idSet = new Set(selectedLabelIds)
-    const { kindByLabel } = atlasQuery.data
-    return catalog.points
-      .filter((p) => idSet.has(p.labelId))
-      .map((p) => {
-        const pixel = gameToPixel(catalog.meta, p.x, p.y)
-        return {
-          id: `off-${p.id}`,
-          kind: kindByLabel.get(p.labelId) ?? 0,
-          x: pixel.x,
-          y: pixel.y,
-          underground: isUnderground(p),
-        }
-      })
-  }, [catalog, selectedLabelIds, atlasQuery.data])
+    const pointsById = new Map<string, OfficialPoint>()
+    for (const p of catalog.points) {
+      if (idSet.has(p.labelId)) {
+        pointsById.set(`off-${p.id}`, p)
+      }
+    }
+    return pointsById
+  }, [catalog, selectedLabelIds])
 
-  return { markers, atlas: atlasQuery.data?.atlas }
+  const markers = useMemo<MapMarker[]>(() => {
+    if (!catalog || !atlasQuery.data || !selected) return []
+    const { kindByLabel } = atlasQuery.data
+    return [...selected].map(([id, p]) => {
+      const pixel = gameToPixel(catalog.meta, p.x, p.y)
+      return {
+        id,
+        kind: kindByLabel.get(p.labelId) ?? 0,
+        x: pixel.x,
+        y: pixel.y,
+        underground: isUnderground(p),
+      }
+    })
+  }, [catalog, selected, atlasQuery.data])
+
+  return { markers, atlas: atlasQuery.data?.atlas, pointsById: selected }
 }
