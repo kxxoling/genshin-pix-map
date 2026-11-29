@@ -27,17 +27,19 @@ export type CatalogGroup = {
 }
 
 export type Catalog = {
+  slug: string
   meta: OfficialMeta
   source: TileSource
   groups: CatalogGroup[]
   points: OfficialPoint[]
 }
 
-// Catalog: meta + label tree (with counts) + raw points; all from the local snapshot, filtering derived client-side
-export function useOfficialCatalog() {
-  const meta = useOfficialMeta()
+// Catalog: meta + label tree (with counts) + raw points for one map; all from the local
+// snapshot, filtering derived client-side
+export function useOfficialCatalog(slug: string) {
+  const meta = useOfficialMeta(slug)
   const labels = useOfficialLabels()
-  const points = useOfficialPoints()
+  const points = useOfficialPoints(slug)
 
   const isPending = meta.isPending || labels.isPending || points.isPending
   const error = meta.error ?? labels.error ?? points.error
@@ -46,15 +48,16 @@ export function useOfficialCatalog() {
   const data = useMemo(
     () =>
       meta.data && labels.data && points.data
-        ? buildCatalog(meta.data, labels.data, points.data)
+        ? buildCatalog(slug, meta.data, labels.data, points.data)
         : undefined,
-    [meta.data, labels.data, points.data],
+    [meta.data, labels.data, points.data, slug],
   )
 
   return { data, isPending, error }
 }
 
 function buildCatalog(
+  slug: string,
   meta: OfficialMeta,
   labels: OfficialLabel[],
   points: OfficialPoint[],
@@ -77,7 +80,7 @@ function buildCatalog(
       groups.push({ id: top.id, name: top.name, items })
     }
   }
-  return { meta, source: createOfficialTileSource(meta), groups, points }
+  return { slug, meta, source: createOfficialTileSource(meta, slug), groups, points }
 }
 
 // Derive markers from the selected labels: filtering + conversion are sync; the icon atlas builds async (kind = atlas frame index)
@@ -88,18 +91,18 @@ export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelId
   )
 
   const atlasQuery = useQuery({
-    queryKey: ['official', 'atlas', key],
+    queryKey: ['official', catalog?.slug ?? 'none', 'atlas', key],
     queryFn: async () => {
       if (!catalog) throw new Error('catalog not ready')
       const itemById = new Map(catalog.groups.flatMap((g) => g.items.map((i) => [i.id, i])))
       const icons = selectedLabelIds
-        .map((id) => resolveSnapshotPath(itemById.get(id)?.icon ?? ''))
+        .map((id) => resolveSnapshotPath(itemById.get(id)?.icon ?? '', catalog.slug))
         .filter(Boolean)
       const iconUrls = [...new Set(icons)]
       const { atlas, kindByUrl } = await buildIconAtlas(iconUrls)
       const kindByLabel = new Map(
         selectedLabelIds.map((id) => {
-          const icon = resolveSnapshotPath(itemById.get(id)?.icon ?? '')
+          const icon = resolveSnapshotPath(itemById.get(id)?.icon ?? '', catalog.slug)
           return [id, kindByUrl.get(icon) ?? 0]
         }),
       )

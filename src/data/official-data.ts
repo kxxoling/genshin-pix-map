@@ -5,7 +5,16 @@ import type { OfficialMeta } from '@/render/official-tiles'
 // Relative (no leading slash) so it resolves against the document base — required for
 // subpath hosting such as GitHub Pages project sites; safe here since the app is a
 // single page with no client-side navigation.
-const BASE = 'map-data/data/teyvat'
+const SNAPSHOT_ROOT = 'map-data/data'
+
+// The label tree is one shared file: every map directory ships an identical copy
+const LABELS_SLUG = 'teyvat'
+
+export type MapEntry = {
+  id: number
+  slug: string
+  name: string
+}
 
 export type OfficialLabel = {
   id: number
@@ -22,41 +31,54 @@ export type OfficialPoint = {
   z?: number
 }
 
-// Resolve snapshot-relative asset paths (icons/..., tiles/...) against BASE
-export function resolveSnapshotPath(path: string): string {
+export function snapshotBase(slug: string): string {
+  return `${SNAPSHOT_ROOT}/${slug}`
+}
+
+// Resolve snapshot-relative asset paths (icons/..., tiles/...) against a map directory
+export function resolveSnapshotPath(path: string, slug: string): string {
   if (path.startsWith('icons/') || path.startsWith('tiles/')) {
-    return `${BASE}/${path}`
+    return `${snapshotBase(slug)}/${path}`
   }
   return path
 }
 
 async function fetchJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${BASE}/${path}`)
+  const res = await fetch(path)
   if (!res.ok) throw new Error(`snapshot ${path} failed to load: HTTP ${res.status}`)
   return (await res.json()) as T
 }
 
 // Snapshots ship with the code and never change -> Infinity staleTime
-export function useOfficialMeta() {
+export function useMapsRegistry() {
   return useQuery({
-    queryKey: ['official', 'meta'],
-    queryFn: () => fetchJson<OfficialMeta>('meta.json'),
+    queryKey: ['official', 'maps'],
+    queryFn: () => fetchJson<MapEntry[]>(`${SNAPSHOT_ROOT}/maps.json`),
     staleTime: Infinity,
   })
 }
 
+export function useOfficialMeta(slug: string) {
+  return useQuery({
+    queryKey: ['official', slug, 'meta'],
+    queryFn: () => fetchJson<OfficialMeta>(`${snapshotBase(slug)}/meta.json`),
+    staleTime: Infinity,
+  })
+}
+
+// Shared by all maps (identical file in every directory)
 export function useOfficialLabels() {
   return useQuery({
-    queryKey: ['official', 'labels'],
-    queryFn: () => fetchJson<OfficialLabel[]>('labels.json'),
+    queryKey: ['official', LABELS_SLUG, 'labels'],
+    queryFn: () => fetchJson<OfficialLabel[]>(`${snapshotBase(LABELS_SLUG)}/labels.json`),
     staleTime: Infinity,
   })
 }
 
-export function useOfficialPoints() {
+export function useOfficialPoints(slug: string) {
   return useQuery({
-    queryKey: ['official', 'points'],
-    queryFn: () => fetchJson<OfficialPoint[]>('points.json'),
+    queryKey: ['official', slug, 'points'],
+    queryFn: () => fetchJson<OfficialPoint[]>(`${snapshotBase(slug)}/points.json`),
     staleTime: Infinity,
   })
 }

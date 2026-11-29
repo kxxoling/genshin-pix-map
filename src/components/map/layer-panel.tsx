@@ -6,14 +6,18 @@ import { useMapUiStore } from '@/state/map-store'
 
 // Layer panel: fully collapsible (collapsed by default on small screens; a floating button remains);
 // grouped by the official label tree (top level = groups, leaves = selectable types); the first group starts open
-export function LayerPanel({ catalog }: { catalog: Catalog }) {
-  const selectedItemIds = useMapUiStore((s) => s.selectedItemIds)
+type LayerPanelProps = {
+  catalog: Catalog
+  selectedLabelIds: number[]
+}
+
+export function LayerPanel({ catalog, selectedLabelIds }: LayerPanelProps) {
   const toggleItem = useMapUiStore((s) => s.toggleItem)
   const [openGroup, setOpenGroup] = useState<number | null>(() => catalog.groups[0]?.id ?? null)
   // Open by default on desktop (>=768px), collapsed on small screens
   const [panelOpen, setPanelOpen] = useState(() => window.innerWidth >= 768)
 
-  const selected = new Set(selectedItemIds)
+  const selected = new Set(selectedLabelIds)
 
   if (!panelOpen) {
     return (
@@ -99,7 +103,11 @@ export function LayerPanel({ catalog }: { catalog: Catalog }) {
   )
 }
 
-// Whether to apply the default selection (nothing persisted yet)
-export function isDefaultSelectionNeeded(selectedItemIds: number[]): boolean {
-  return selectedItemIds.length === 0
+// A map with no recorded selection gets the default one (first group); an emptied selection is
+// the user's choice and stays empty
+export function isDefaultSelectionNeeded(
+  selectedItemIdsByMap: Record<string, number[]>,
+  slug: string,
+): boolean {
+  return !(slug in selectedItemIdsByMap)
 }
