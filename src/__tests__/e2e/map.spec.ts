@@ -1,5 +1,15 @@
 import type { Page } from '@playwright/test'
-import { expect, labelPointCount, loadMaps, mapName, test } from './fixtures'
+import { REGION_PRESETS } from '../../data/map-presets'
+import {
+  expect,
+  expectActiveMap,
+  labelPointCount,
+  listedMaps,
+  loadMaps,
+  mapName,
+  openMap,
+  test,
+} from './fixtures'
 
 // Every switcher row is a button with its name as the accessible label
 const switcher = (page: Page) => page.getByRole('navigation', { name: 'Map switcher' })
@@ -41,9 +51,9 @@ test('layer panel filters point types and persists', async ({ page }) => {
   await expect(page.getByText(markerTotal(total - statues))).toBeVisible({ timeout: 30_000 })
 })
 
-// The rail is UI copy and reads in English. The snapshot carries only Chinese map names, so every
-// map needs an English name in the app: one added to the snapshot without it fails here instead
-// of turning up as a stray Chinese row on screen.
+// The rail is UI copy and reads in English, regions and maps alike. The snapshot carries only
+// Chinese map names, so every map needs an English name in the app: one added to the snapshot
+// without it fails here instead of turning up as a stray Chinese row on screen.
 test('the switcher rail reads in English throughout', async ({ page }) => {
   for (const map of loadMaps()) {
     expect(mapName(map.slug), `the map "${map.slug}" has no English name`).not.toMatch(
@@ -54,23 +64,23 @@ test('the switcher rail reads in English throughout', async ({ page }) => {
   await page.goto('./')
   await expect(switcher(page)).toBeVisible()
   const rows = switcher(page).getByRole('button')
-  await expect(rows).toHaveCount(loadMaps().length)
+  await expect(rows).toHaveCount(REGION_PRESETS.length + listedMaps().length)
   for (const row of await rows.all()) {
     expect(await row.textContent()).not.toMatch(NON_PRINTABLE_ASCII)
   }
 })
 
-test('map switcher lists every map in the snapshot and marks the active one', async ({ page }) => {
+test('the rail lists every map but Teyvat, whose regions stand in for it', async ({ page }) => {
   await page.goto('./')
   await expect(switcher(page)).toBeVisible()
-  for (const map of loadMaps()) {
+  for (const map of listedMaps()) {
     await expect(
       switcher(page).getByRole('button', { name: mapName(map.slug), exact: true }),
     ).toBeVisible()
   }
   await expect(
     switcher(page).getByRole('button', { name: mapName('teyvat'), exact: true }),
-  ).toHaveAttribute('aria-current', 'true')
+  ).toHaveCount(0)
 })
 
 test('switching to a standalone map loads its markers, and the choice survives reload', async ({
@@ -124,12 +134,32 @@ test('layer selections are remembered per map', async ({ page }) => {
   })
 
   // Back on Teyvat the statues are still unchecked
-  await switcher(page)
-    .getByRole('button', { name: mapName('teyvat'), exact: true })
-    .click()
+  await openMap(page, 'teyvat')
   await expect(page.getByText(markerTotal(teyvatTotal - statues))).toBeVisible({
     timeout: 30_000,
   })
+})
+
+test('picking a region from another map returns to Teyvat', async ({ page }) => {
+  await page.goto('./')
+  await expect(switcher(page)).toBeVisible()
+  await openMap(page, 'enkanomiya')
+
+  await switcher(page).getByRole('button', { name: 'Liyue', exact: true }).click()
+  await expectActiveMap(page, 'teyvat')
+  // The flight ends at Liyue's zoom (-3); a short wait lets the 500ms animation finish
+  await expect(page.getByText(/zoom -3\.00/)).toBeVisible({ timeout: 10_000 })
+})
+
+// Regression: picking a region while already on Teyvat must fly too. Nothing else changes in
+// that case (no map switch, same catalog), so only the stored region id can drive the flight.
+test('picking a region while on Teyvat flies the camera', async ({ page }) => {
+  await page.goto('./')
+  // Teyvat opens at min zoom; a region flight always ends at its own zoom
+  await expect(page.getByText(/zoom -4\.00/)).toBeVisible({ timeout: 30_000 })
+
+  await switcher(page).getByRole('button', { name: 'Mondstadt', exact: true }).click()
+  await expect(page.getByText(/zoom -3\.00/)).toBeVisible({ timeout: 10_000 })
 })
 
 // Regression: a map switch must leave exactly one canvas behind. Sibling keys that collided
@@ -150,13 +180,10 @@ test('switching maps never leaves a stale canvas behind', async ({ page }) => {
   // Any console error this early is a defect: duplicate keys, failed renders, thrown effects
   expect(errors).toEqual([])
 
+  // Frostmoon, Enkanomiya, Teyvat (reached through one of its regions), then back: each step
+  // rebuilds the renderer
   for (const slug of ['frostmoon', 'enkanomiya', 'teyvat', 'frostmoon']) {
-    const name = mapName(slug)
-    await switcher(page).getByRole('button', { name, exact: true }).click()
-    await expect(switcher(page).getByRole('button', { name, exact: true })).toHaveAttribute(
-      'aria-current',
-      'true',
-    )
+    await openMap(page, slug)
     await expect(page.locator('canvas')).toHaveCount(1)
   }
   expect(errors).toEqual([])
@@ -182,12 +209,7 @@ test('a persisted map missing from the snapshot falls back to Teyvat', async ({ 
   await page.goto('./')
   const total = await import('./fixtures').then((m) => m.expectedDefaultMarkerCount())
   await expect(page.getByText(markerTotal(total))).toBeVisible({ timeout: 30_000 })
-  await expect(
-    switcher(page).getByRole('button', { name: mapName('teyvat'), exact: true }),
-  ).toHaveAttribute('aria-current', 'true')
   expect(errors).toEqual([])
-
-  // The store was corrected, not just the view: the Teyvat selection is stored under Teyvat
-  const persisted = await page.evaluate(() => localStorage.getItem('genshin-map-ui'))
-  expect(JSON.parse(persisted ?? '{}').state.activeMapSlug).toBe('teyvat')
+  // The store was corrected, not just the view: Teyvat is the active map again
+  await expectActiveMap(page, 'teyvat')
 })

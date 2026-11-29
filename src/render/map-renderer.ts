@@ -1,5 +1,5 @@
 import { Application, Container, WebGLRenderer, WebGPURenderer } from 'pixi.js'
-import { Camera } from './camera'
+import { Camera, type CameraTarget } from './camera'
 import { GestureController } from './gesture-controller'
 import type { MarkerAtlas } from './marker-atlas'
 import { MarkerLayer } from './marker-layer'
@@ -84,6 +84,11 @@ export class MapRenderer {
     this.requestRender()
   }
 
+  // Animated camera move (map/nation switcher); false when a gesture interrupted it
+  flyTo(target: CameraTarget): Promise<boolean> {
+    return this.camera.flyTo(target)
+  }
+
   resize(width: number, height: number): void {
     if (width <= 0 || height <= 0) return
     this.app.renderer.resize(width, height)
@@ -106,6 +111,7 @@ export class MapRenderer {
   destroy(): void {
     if (this.destroyed) return
     this.destroyed = true
+    this.camera.cancelFlight()
     if (this.statsTimer !== undefined) {
       clearTimeout(this.statsTimer)
       this.statsTimer = undefined

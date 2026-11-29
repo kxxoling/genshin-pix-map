@@ -1,4 +1,5 @@
 import type { OfficialMeta } from '@/render/official-tiles'
+import type { TileGeom } from '@/render/types'
 
 // Test data factories: build only the fields an assertion cares about, the rest get defaults.
 
@@ -16,5 +17,29 @@ export function buildMeta(overrides: MetaOverrides = {}): OfficialMeta {
     maxZoom: 0,
     tileUrlTemplate: 'tiles/{x}_{y}_{suffix}.webp',
     ...overrides,
+  }
+}
+
+type TileGeomOptions = {
+  // Tile grid at zoom 0; each level up doubles it
+  cols?: number
+  rows?: number
+  tileSize?: number
+  minZoom?: number
+  maxZoom?: number
+}
+
+// A square tile pyramid: cols x rows tiles at zoom 0
+export function buildTileGeom(options: TileGeomOptions = {}): TileGeom {
+  const { cols = 4, rows = 4, tileSize = 256, minZoom = 0, maxZoom = 3 } = options
+  return {
+    id: 'test-tiles',
+    tileSize,
+    minZoom,
+    maxZoom,
+    matrixRange(z) {
+      const s = 2 ** z
+      return { minX: 0, minY: 0, maxX: cols * s - 1, maxY: rows * s - 1 }
+    },
   }
 }
