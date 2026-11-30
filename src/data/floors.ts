@@ -9,13 +9,28 @@ export type LevelPoint = {
   floorId?: number
 }
 
+// A floor's own map: an image placed over the base map. The corners are in game coords; the
+// image is stretched to the rectangle where the two differ
+export type FloorOverlayDef = {
+  file: string
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
 // A layered location and its floors as the snapshot defines them (floors.json), in the order the
 // snapshot lists them, top floor first
-export type FloorDef = { id: number; name: string; short?: string }
+export type FloorDef = {
+  id: number
+  name: string
+  short?: string
+  overlay?: FloorOverlayDef
+}
 export type FloorGroupDef = { id: number; name: string; floors: FloorDef[] }
 
 // One floor of a layered location
-export type Floor = { id: number; name: string; code: string }
+export type Floor = { id: number; name: string; code: string; overlay?: FloorOverlayDef }
 
 // The floors of one layered location, top floor first
 export type FloorSet = { groupId: number; floors: readonly Floor[] }
@@ -69,6 +84,19 @@ export function isUnderground(point: LevelPoint): boolean {
   return Boolean(point.iconSign)
 }
 
+// Where a floor's own map lies in the world (zoom-0 px): game coords plus the map's origin
+export function floorOverlayRect(
+  overlay: FloorOverlayDef,
+  origin: readonly [number, number],
+): { x: number; y: number; width: number; height: number } {
+  return {
+    x: overlay.left + origin[0],
+    y: overlay.top + origin[1],
+    width: overlay.right - overlay.left,
+    height: overlay.bottom - overlay.top,
+  }
+}
+
 // Floors of every layered location on a map. The definitions give names, codes and order;
 // whatever the points know beyond them (a floor without a definition, or every floor when the
 // snapshot has no definitions at all) is appended in id order. A floor without a code gets the
@@ -94,6 +122,7 @@ export function buildFloorSets(
           id: floor.id,
           name: floor.name,
           code,
+          ...(floor.overlay ? { overlay: floor.overlay } : {}),
         }
       }),
     })

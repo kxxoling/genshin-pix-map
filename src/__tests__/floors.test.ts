@@ -5,6 +5,7 @@ import {
   buildFloorSets,
   type FloorGroupDef,
   floorArea,
+  floorOverlayRect,
   isDimmed,
   isUnderground,
   levelOf,
@@ -12,6 +13,16 @@ import {
   sameLocation,
 } from '@/data/floors'
 import { buildPoint } from './factories'
+
+describe('where a floor map lies', () => {
+  test('the corners in game coords move by the map origin and span the image', () => {
+    const rect = floorOverlayRect(
+      { file: 'overlays/112.png', left: -100.5, top: 200, right: 149.5, bottom: 800 },
+      [24207, 16411],
+    )
+    expect(rect).toEqual({ x: 24106.5, y: 16611, width: 250, height: 600 })
+  })
+})
 
 describe('floor codes', () => {
   test('read off the short name, or the name; none when neither carries one', () => {
@@ -52,13 +63,15 @@ describe('floors of a map', () => {
   })
 
   test('with definitions: names and order are the definitions, floors without points included', () => {
-    // Listed neither in id order nor with every floor numbered: both come from the definition
+    // Listed neither in id order nor with every floor numbered: both come from the definition.
+    // The map image is the definition's, and a floor it gives none has no such field
+    const overlay = { file: 'overlays/30.png', left: 1, top: 2, right: 3, bottom: 4 }
     const defs: FloorGroupDef[] = [
       {
         id: 7,
         name: '',
         floors: [
-          { id: 30, name: '接待处', short: 'B1' },
+          { id: 30, name: '接待处', short: 'B1', overlay },
           { id: 10, name: '监舍区' },
           { id: 20, name: '无覆之间·三层' },
           { id: 40, name: '空的楼层' },
@@ -67,7 +80,7 @@ describe('floors of a map', () => {
     ]
     const sets = buildFloorSets([inFloor(7, 10), inFloor(7, 30)], defs)
     expect(sets.get(7)?.floors).toEqual([
-      { id: 30, name: '接待处', code: 'B1' },
+      { id: 30, name: '接待处', code: 'B1', overlay },
       { id: 10, name: '监舍区', code: 'B2' },
       { id: 20, name: '无覆之间·三层', code: 'B3' },
       { id: 40, name: '空的楼层', code: 'B4' },
@@ -137,6 +150,20 @@ describe('where a point sits', () => {
     const level = levelOf(buildPoint({ iconSign: 1, groupId: 7, floorId: 20 }), sets)
     expect(level).toMatchObject({ kind: 'floor', position: 2, floor: { id: 20, code: 'B2' } })
     expect(level.kind === 'floor' && level.set.floors).toHaveLength(3)
+  })
+
+  test('on a floor of a layered location: which floor, counted from the top, with its map', () => {
+    const overlay = { file: 'overlays/20.png', left: 1, top: 2, right: 3, bottom: 4 }
+    const sets = buildFloorSets(
+      [],
+      [{ id: 7, name: '', floors: [{ id: 20, name: '管理区', overlay }] }],
+    )
+    const level = levelOf(buildPoint({ iconSign: 1, groupId: 7, floorId: 20 }), sets)
+    expect(level).toMatchObject({
+      kind: 'floor',
+      position: 1,
+      floor: { id: 20, code: 'B1', overlay },
+    })
   })
 
   test('underground outside every layered location, with its depth layer where it has one', () => {
