@@ -196,6 +196,104 @@ test('the floors and their names come from floors.json where the snapshot has it
   }
 })
 
+// A 1x1 opaque PNG: the smallest picture a floor map can be
+const FLOOR_MAP_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+// Mocks a snapshot whose floors.json gives a map image to the marker's floor, and to no other
+// floor of its location, and serves that image with `response`. Returns the image requests made,
+// in order.
+async function mockFloorMap(
+  page: Page,
+  marker: SnapshotPoint,
+  response: { contentType: string; body: string | Buffer },
+): Promise<string[]> {
+  const ids = floorsOfGroup('teyvat', marker.groupId as number)
+  const definitions = [
+    {
+      id: marker.groupId,
+      name: '',
+      groundName: '提瓦特',
+      floors: ids.map((id, index) => ({
+        id,
+        name: `第${index + 1}层的名字`,
+        short: `B${index + 1}`,
+        ...(id === marker.floorId
+          ? {
+              overlay: {
+                file: `overlays/${id}.png`,
+                left: marker.x - 500,
+                top: marker.y - 500,
+                right: marker.x + 500,
+                bottom: marker.y + 500,
+              },
+            }
+          : {}),
+      })),
+    },
+  ]
+  const requested: string[] = []
+  await page.route('**/map-data/data/teyvat/floors.json', (route) =>
+    route.fulfill({ json: definitions }),
+  )
+  await page.route('**/map-data/data/teyvat/overlays/*.png', (route) => {
+    requested.push(route.request().url())
+    return route.fulfill(response)
+  })
+  return requested
+}
+
+test('the floor on view shows its own map image over the base map', async ({ page }) => {
+  const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
+  const ids = floorsOfGroup('teyvat', marker.groupId as number)
+  const other = ids.indexOf(marker.floorId as number) === 0 ? 1 : 0
+  const requested = await mockFloorMap(page, marker, {
+    contentType: 'image/png',
+    body: FLOOR_MAP_PNG,
+  })
+  // The debug HUD reports the floor map by a line of its own
+  const floorMap = page.getByText(/^floor map /)
+
+  await openTeyvat(page)
+  await expect(floorMap).toHaveCount(0)
+
+  await tapMarker(page, marker)
+  await expect(page.getByText('floor map shown')).toBeVisible()
+  // It was the floor's own image, and nothing was asked for before the floor came on view
+  expect(requested).toHaveLength(1)
+  expect(requested[0]?.endsWith(`/teyvat/overlays/${marker.floorId}.png`)).toBe(true)
+
+  // Another floor of the location, which the snapshot gives no image, shows the base map alone
+  await floorButtons(areaPill(page)).nth(other).click()
+  await expect(floorMap).toHaveCount(0)
+  await expect(page.getByText(markerTotal(defaultSelectionPoints().length))).toBeVisible()
+  expect(requested).toHaveLength(1)
+
+  // So does the surface; back on the floor, its image is back
+  await areaPill(page).getByRole('button', { name: 'Surface' }).click()
+  await expect(floorMap).toHaveCount(0)
+  await tapMarker(page, marker)
+  await expect(page.getByText('floor map shown')).toBeVisible()
+})
+
+test('a floor map that fails to load is reported and leaves the map working', async ({ page }) => {
+  const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
+  // What a dev server answers a file the snapshot lacks: the page itself, not a picture
+  await mockFloorMap(page, marker, {
+    contentType: 'text/html',
+    body: '<!doctype html><title>x</title>',
+  })
+
+  await openTeyvat(page)
+  await tapMarker(page, marker)
+
+  await expect(page.getByText('floor map failed')).toBeVisible()
+  await expect(areaPill(page)).toBeVisible()
+  await expect(page.getByText(markerTotal(defaultSelectionPoints().length))).toBeVisible()
+})
+
 test('the floor buttons change the floor on view, from the panel and from the pill', async ({
   page,
 }) => {

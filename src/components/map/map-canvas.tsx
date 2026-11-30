@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import type { Area } from '@/data/floors'
 import { cn } from '@/lib/utils'
 import type { CameraTarget } from '@/render/camera'
+import type { FloorOverlay } from '@/render/floor-overlay'
 import { MapRenderer, type MapStats } from '@/render/map-renderer'
 import type { MarkerAtlas } from '@/render/marker-atlas'
 import type { MapMarker, TileSource } from '@/render/types'
@@ -18,6 +19,8 @@ type MapCanvasProps = {
   checkedIds?: ReadonlySet<string>
   // The area on view: markers outside it fade
   activeArea?: Area
+  // The map image of the floor on view, where the floor has one
+  floorOverlay?: FloorOverlay
   initialView?: CameraTarget
   className?: string
   onStats?: (stats: MapStats) => void
@@ -33,6 +36,7 @@ export function MapCanvas({
   atlas,
   checkedIds,
   activeArea,
+  floorOverlay,
   initialView,
   className,
   onStats,
@@ -71,11 +75,12 @@ export function MapCanvas({
   // The atlas hot-swaps through a ref (like markers): as a lifecycle dep it would rebuild the renderer
   const atlasRef = useRef(atlas)
 
-  // markers/checkedIds/activeArea also go through refs so the create callback can re-apply
-  // whatever arrived while the renderer was still initializing
+  // markers/checkedIds/activeArea/floorOverlay also go through refs so the create callback can
+  // re-apply whatever arrived while the renderer was still initializing
   const markersRef = useRef<MapMarker[]>(markers ?? [])
   const checkedIdsRef = useRef(checkedIds)
   const activeAreaRef = useRef<Area>(activeArea ?? null)
+  const floorOverlayRef = useRef(floorOverlay)
 
   useEffect(() => {
     const container = containerRef.current
@@ -104,6 +109,7 @@ export function MapCanvas({
           renderer.setCheckedIds(checkedIdsRef.current)
         }
         renderer.setActiveArea(activeAreaRef.current)
+        renderer.setFloorOverlay(floorOverlayRef.current)
         const pending = pendingFlyRef.current
         if (pending) {
           pendingFlyRef.current = null
@@ -158,6 +164,12 @@ export function MapCanvas({
     activeAreaRef.current = activeArea ?? null
     rendererRef.current?.setActiveArea(activeAreaRef.current)
   }, [activeArea])
+
+  // Floor changes -> the map image of the floor on view replaces the one before
+  useEffect(() => {
+    floorOverlayRef.current = floorOverlay
+    rendererRef.current?.setFloorOverlay(floorOverlay)
+  }, [floorOverlay])
 
   return <div ref={containerRef} className={cn('relative h-full w-full', className)} />
 }

@@ -1,6 +1,7 @@
 import { Application, Container, WebGLRenderer, WebGPURenderer } from 'pixi.js'
 import type { Area } from '@/data/floors'
 import { Camera, type CameraTarget } from './camera'
+import { type FloorOverlay, FloorOverlayLayer, type FloorOverlayState } from './floor-overlay'
 import { GestureController } from './gesture-controller'
 import type { MarkerAtlas } from './marker-atlas'
 import { MarkerLayer } from './marker-layer'
@@ -18,6 +19,7 @@ export type MapStats = {
   loadedTiles: number
   pendingTiles: number
   renderMs: number
+  floorMap: FloorOverlayState
 }
 
 // Stats publish throttle (HUD refresh rate)
@@ -32,6 +34,7 @@ export class MapRenderer {
   private readonly world = new Container()
   private readonly tileCache: TileCache
   private readonly tileLayer: TileLayer
+  private readonly floorOverlayLayer = new FloorOverlayLayer(() => this.requestRender())
   private readonly markerLayer = new MarkerLayer()
   private gesture: GestureController | undefined
   private renderQueued = false
@@ -91,6 +94,12 @@ export class MapRenderer {
     this.requestRender()
   }
 
+  // The map image of the floor on view, where the floor has one; undefined takes it away
+  setFloorOverlay(overlay: FloorOverlay | undefined): void {
+    this.floorOverlayLayer.show(overlay)
+    this.requestRender()
+  }
+
   // Animated camera move (map/nation switcher); false when a gesture interrupted it
   flyTo(target: CameraTarget): Promise<boolean> {
     return this.camera.flyTo(target)
@@ -127,6 +136,7 @@ export class MapRenderer {
     this.gesture = undefined
     this.tileCache.destroy()
     this.markerLayer.destroy()
+    this.floorOverlayLayer.destroy()
     this.tileLayer.destroy()
     this.app.destroy(
       { removeView: false, releaseGlobalResources: true },
@@ -162,7 +172,7 @@ export class MapRenderer {
     }
 
     this.app.stage.addChild(this.world)
-    this.world.addChild(this.tileLayer.root, this.markerLayer.root)
+    this.world.addChild(this.tileLayer.root, this.floorOverlayLayer.root, this.markerLayer.root)
 
     const range = this.source.matrixRange(0)
     this.camera.setGeom(this.source)
@@ -234,6 +244,7 @@ export class MapRenderer {
       loadedTiles: this.tileCache.loadedCount,
       pendingTiles: this.tileCache.pendingCount,
       renderMs: this.lastRenderMs,
+      floorMap: this.floorOverlayLayer.state,
     }
   }
 

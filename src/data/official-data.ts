@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query'
+import type { FloorOverlayDef } from '@/data/floors'
 import type { OfficialMeta } from '@/render/official-tiles'
 
 // Data snapshot submodule (public/map-data, frozen per release; upgrading = bump the pointer).
@@ -42,16 +43,19 @@ export type FloorGroupSnapshot = {
   id: number
   name: string
   groundName: string
-  floors: { id: number; name: string; short?: string }[]
+  floors: { id: number; name: string; short?: string; overlay?: FloorOverlayDef }[]
 }
 
 export function snapshotBase(slug: string): string {
   return `${SNAPSHOT_ROOT}/${slug}`
 }
 
-// Resolve snapshot-relative asset paths (icons/..., tiles/...) against a map directory
+// The snapshot directories a map's own files live in
+const MAP_DIRECTORIES = ['icons/', 'tiles/', 'overlays/']
+
+// Resolve snapshot-relative asset paths (icons/..., tiles/..., overlays/...) against a map directory
 export function resolveSnapshotPath(path: string, slug: string): string {
-  if (path.startsWith('icons/') || path.startsWith('tiles/')) {
+  if (MAP_DIRECTORIES.some((directory) => path.startsWith(directory))) {
     return `${snapshotBase(slug)}/${path}`
   }
   return path

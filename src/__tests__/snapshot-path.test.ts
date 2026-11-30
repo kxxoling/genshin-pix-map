@@ -16,6 +16,12 @@ describe('resolveSnapshotPath', () => {
     )
   })
 
+  test('prefixes snapshot-relative floor map paths with the map directory', () => {
+    expect(resolveSnapshotPath('overlays/112.png', 'teyvat')).toBe(
+      'map-data/data/teyvat/overlays/112.png',
+    )
+  })
+
   test('passes absolute paths through unchanged', () => {
     expect(resolveSnapshotPath('/anything/else.webp', 'teyvat')).toBe('/anything/else.webp')
   })

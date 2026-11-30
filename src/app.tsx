@@ -88,6 +88,7 @@ function MapScene() {
         atlas={atlas}
         checkedIds={checkedIds}
         activeArea={activeArea}
+        floorOverlay={activeFloor?.map}
         initialView={initialView}
         onStats={handleStats}
         onMarkerTap={handleMarkerTap}

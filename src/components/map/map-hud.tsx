@@ -1,6 +1,6 @@
 import { useMapUiStore } from '@/state/map-store'
 
-// Debug HUD (bottom-right): zoom / backend / tile & marker counts / frame time
+// Debug HUD (bottom-right): zoom / backend / tile & marker counts / frame time / floor map
 export function MapHud() {
   const stats = useMapUiStore((s) => s.stats)
   const selectedMarkerId = useMapUiStore((s) => s.selectedMarkerId)
@@ -17,6 +17,7 @@ export function MapHud() {
       <div>
         markers {stats.visibleMarkers} / {stats.totalMarkers} · render {stats.renderMs.toFixed(1)}ms
       </div>
+      {stats.floorMap !== 'none' ? <div>floor map {stats.floorMap}</div> : null}
       {selectedMarkerId ? <div className="text-amber-300">selected {selectedMarkerId}</div> : null}
     </div>
   )
