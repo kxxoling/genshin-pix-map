@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef } from 'react'
+import { ActiveAreaPill } from '@/components/map/active-area-pill'
 import { isDefaultSelectionNeeded, LayerPanel } from '@/components/map/layer-panel'
 import { MapCanvas, type MapCanvasHandle } from '@/components/map/map-canvas'
 import { MapHud } from '@/components/map/map-hud'
 import { MapSwitcher } from '@/components/map/map-switcher'
 import { MarkerPanel } from '@/components/map/marker-panel'
+import { useActiveFloor } from '@/components/map/use-active-floor'
 import { useActiveMap } from '@/components/map/use-active-map'
 import { useRegionFlight } from '@/components/map/use-region-flight'
 import { useSelectedMarker } from '@/components/map/use-selected-marker'
+import type { Area } from '@/data/floors'
 import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
 import { homeView } from '@/render/official-tiles'
@@ -21,11 +24,13 @@ function MapScene() {
   const { maps, slug } = useActiveMap()
   const { data: catalog, isPending, error } = useOfficialCatalog(slug)
   const checkedMarkerIds = useMapUiStore((s) => s.checkedMarkerIds)
+  const activeArea = useMapUiStore((s) => s.activeArea)
   const setStats = useMapUiStore((s) => s.setStats)
   const selectedLabelIds = useMapUiStore((s) => s.selectedItemIdsByMap[slug]) ?? NO_IDS
 
   const { markers, atlas, pointsById } = useSelectedMarkers(catalog, selectedLabelIds)
   const selected = useSelectedMarker(catalog, pointsById)
+  const activeFloor = useActiveFloor(catalog)
   useDefaultSelection(catalog, slug)
 
   const checkedIds = useMemo(() => new Set(Object.keys(checkedMarkerIds)), [checkedMarkerIds])
@@ -39,12 +44,25 @@ function MapScene() {
 
   const handleStats = useCallback((stats: MapStats) => setStats(stats), [setStats])
   // A tap selects; collecting is a deliberate act in the marker's panel, not a side effect of
-  // having looked at it
-  const handleMarkerTap = useCallback((marker: MapMarker | undefined) => {
-    useMapUiStore.getState().setSelectedMarker(marker?.id ?? null)
-  }, [])
+  // having looked at it. A teleport point also switches the map to the area it is in, as tapping
+  // one does in the game: the floor it sits on where it has one, the surface otherwise.
+  const handleMarkerTap = useCallback(
+    (marker: MapMarker | undefined) => {
+      const store = useMapUiStore.getState()
+      store.setSelectedMarker(marker?.id ?? null)
+      const point = marker && pointsById?.get(marker.id)
+      if (marker && point && catalog?.teleportLabelIds.has(point.labelId)) {
+        store.setActiveArea(point.iconSign && marker.area ? marker.area : null)
+      }
+    },
+    [catalog, pointsById],
+  )
   const handleDeselect = useCallback(() => {
     useMapUiStore.getState().setSelectedMarker(null)
+  }, [])
+  // Floor buttons, wherever they are: put the picked floor on view, or the surface
+  const showArea = useCallback((area: Area) => {
+    useMapUiStore.getState().setActiveArea(area)
   }, [])
 
   if (maps.isPending || isPending) {
@@ -69,12 +87,20 @@ function MapScene() {
         markers={markers}
         atlas={atlas}
         checkedIds={checkedIds}
+        activeArea={activeArea}
         initialView={initialView}
         onStats={handleStats}
         onMarkerTap={handleMarkerTap}
       />
       <LayerPanel key={`layers-${slug}`} catalog={catalog} selectedLabelIds={selectedLabelIds} />
       <MapSwitcher />
+      {activeFloor ? (
+        <ActiveAreaPill
+          active={activeFloor}
+          onPickFloor={showArea}
+          onSurface={() => showArea(null)}
+        />
+      ) : null}
       {selected ? (
         <MarkerPanel
           name={selected.name}
@@ -83,6 +109,7 @@ function MapScene() {
           collectible={selected.collectible}
           checked={checkedMarkerIds[selected.id] === true}
           onCheckedChange={() => useMapUiStore.getState().toggleMarkerCheck(selected.id)}
+          onPickFloor={showArea}
           onClose={handleDeselect}
         />
       ) : null}

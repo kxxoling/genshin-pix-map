@@ -11,6 +11,8 @@ type MarkerPanelProps = {
   collectible: boolean
   checked: boolean
   onCheckedChange: (checked: boolean) => void
+  // Picking a floor in the panel puts that floor on view
+  onPickFloor: (area: string) => void
   onClose: () => void
 }
 
@@ -24,6 +26,7 @@ export function MarkerPanel({
   collectible,
   checked,
   onCheckedChange,
+  onPickFloor,
   onClose,
 }: MarkerPanelProps) {
   return (
@@ -53,7 +56,7 @@ export function MarkerPanel({
           <X className="size-3.5" />
         </button>
       </div>
-      <MarkerLevel level={level} />
+      <MarkerLevel level={level} onPickFloor={onPickFloor} />
     </section>
   )
 }

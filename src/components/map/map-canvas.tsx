@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useRef } from 'react'
+import type { Area } from '@/data/floors'
 import { cn } from '@/lib/utils'
 import type { CameraTarget } from '@/render/camera'
 import { MapRenderer, type MapStats } from '@/render/map-renderer'
@@ -15,6 +16,8 @@ type MapCanvasProps = {
   markers?: MapMarker[]
   atlas?: MarkerAtlas
   checkedIds?: ReadonlySet<string>
+  // The area on view: markers outside it fade
+  activeArea?: Area
   initialView?: CameraTarget
   className?: string
   onStats?: (stats: MapStats) => void
@@ -29,6 +32,7 @@ export function MapCanvas({
   markers,
   atlas,
   checkedIds,
+  activeArea,
   initialView,
   className,
   onStats,
@@ -67,10 +71,11 @@ export function MapCanvas({
   // The atlas hot-swaps through a ref (like markers): as a lifecycle dep it would rebuild the renderer
   const atlasRef = useRef(atlas)
 
-  // markers/checkedIds also go through refs so the create callback can re-apply
+  // markers/checkedIds/activeArea also go through refs so the create callback can re-apply
   // whatever arrived while the renderer was still initializing
   const markersRef = useRef<MapMarker[]>(markers ?? [])
   const checkedIdsRef = useRef(checkedIds)
+  const activeAreaRef = useRef<Area>(activeArea ?? null)
 
   useEffect(() => {
     const container = containerRef.current
@@ -98,6 +103,7 @@ export function MapCanvas({
         if (checkedIdsRef.current) {
           renderer.setCheckedIds(checkedIdsRef.current)
         }
+        renderer.setActiveArea(activeAreaRef.current)
         const pending = pendingFlyRef.current
         if (pending) {
           pendingFlyRef.current = null
@@ -146,6 +152,12 @@ export function MapCanvas({
       rendererRef.current?.setCheckedIds(checkedIds)
     }
   }, [checkedIds])
+
+  // Area changes -> markers outside the area fade
+  useEffect(() => {
+    activeAreaRef.current = activeArea ?? null
+    rendererRef.current?.setActiveArea(activeAreaRef.current)
+  }, [activeArea])
 
   return <div ref={containerRef} className={cn('relative h-full w-full', className)} />
 }

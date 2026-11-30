@@ -6,6 +6,7 @@ import {
   floorsOfGroup,
   homeScreenPosition,
   markerTotal,
+  openMap,
   pointsOfLabel,
   type SnapshotPoint,
   teleportLabelIds,
@@ -17,7 +18,11 @@ import {
 const VIEWPORT: Viewport = { width: 1280, height: 720 }
 
 const panel = (page: Page) => page.getByRole('region', { name: 'Selected marker' })
+const areaPill = (page: Page) => page.getByRole('status', { name: 'Area on view' })
 const collected = (page: Page) => page.getByRole('checkbox', { name: 'Collected' })
+// The floors of a location, as buttons, wherever they are shown
+const floorButtons = (scope: Page | Locator) =>
+  scope.getByRole('list', { name: 'Floors' }).getByRole('button')
 
 // Opens Teyvat and waits until its opening markers are on screen
 async function openTeyvat(page: Page) {
@@ -148,12 +153,13 @@ test('a marker on a floor says which floor it is on and how many there are', asy
   const info = panel(page)
   await expect(info).toBeVisible()
   await expect(info).toContainText(`Underground · floor ${position} of ${floors.length}`)
-  const chips = info.getByRole('list', { name: 'Floors' }).getByRole('listitem')
-  await expect(chips).toHaveCount(floors.length)
-  // Without floor definitions the chips carry the code alone, and the marker's own is the current one
-  for (const [index, chip] of (await chips.all()).entries()) {
-    await expect(chip).toHaveText(`B${index + 1}`)
-    await expectCurrentFloor(chip, index === position - 1)
+  const buttons = floorButtons(info)
+  await expect(buttons).toHaveCount(floors.length)
+  // Without floor definitions the buttons carry the code alone, and the floor on view is the
+  // current one
+  for (const [index, button] of (await buttons.all()).entries()) {
+    await expect(button).toHaveText(`B${index + 1}`)
+    await expectCurrentFloor(button, index === position - 1)
   }
 })
 
@@ -182,12 +188,58 @@ test('the floors and their names come from floors.json where the snapshot has it
   await openTeyvat(page)
   await tapMarker(page, marker)
 
-  const chips = panel(page).getByRole('list', { name: 'Floors' }).getByRole('listitem')
-  await expect(chips).toHaveCount(ids.length)
+  const buttons = floorButtons(panel(page))
+  await expect(buttons).toHaveCount(ids.length)
   for (const [index, definition] of definitions[0].floors.entries()) {
-    await expect(chips.nth(index)).toHaveText(`${definition.short} ${definition.name}`)
-    await expectCurrentFloor(chips.nth(index), definition.id === marker.floorId)
+    await expect(buttons.nth(index)).toHaveText(`${definition.short} ${definition.name}`)
+    await expectCurrentFloor(buttons.nth(index), definition.id === marker.floorId)
   }
+})
+
+test('the floor buttons change the floor on view, from the panel and from the pill', async ({
+  page,
+}) => {
+  const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
+  const floors = floorsOfGroup('teyvat', marker.groupId as number)
+  const position = floors.indexOf(marker.floorId as number) + 1
+  // Two other floors to go to; the location has three floors at the least
+  const [other, third] = [1, 2, 3].filter((number) => number !== position)
+  const onView = (number: number) => `Underground · floor ${number} of ${floors.length}`
+  const floorButton = (scope: Page | Locator, code: string) =>
+    scope.getByRole('button', { name: code, exact: true })
+  await openTeyvat(page)
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toContainText(onView(position))
+
+  // From the marker's panel. The panel keeps saying where the marker is, and marks the
+  // floor on view rather than the marker's own
+  await floorButton(panel(page), `B${other}`).click()
+  await expect(areaPill(page)).toContainText(onView(other))
+  await expect(panel(page)).toContainText(onView(position))
+  await expectCurrentFloor(floorButton(panel(page), `B${other}`), true)
+  await expectCurrentFloor(floorButton(panel(page), `B${position}`), false)
+
+  // From the pill, once nothing is selected
+  await page.getByRole('button', { name: 'Deselect marker' }).click()
+  await expect(panel(page)).toHaveCount(0)
+  await floorButton(areaPill(page), `B${third}`).click()
+  await expect(areaPill(page)).toContainText(onView(third))
+  await areaPill(page).getByRole('button', { name: 'Surface' }).click()
+  await expect(areaPill(page)).toHaveCount(0)
+})
+
+test('from above a location, a floor button goes down to that floor', async ({ page }) => {
+  // Cave mouths (洞口) stand above ground at a location with floors underneath
+  const mouths = pointsOfLabel('teyvat', '洞口')
+  const marker = findTappableMarker('teyvat', onTheSurface, VIEWPORT, mouths)
+  const floors = floorsOfGroup('teyvat', marker.groupId as number)
+  await openTeyvat(page)
+  await showType(page, '地标', '洞口')
+
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toHaveCount(0)
+  await panel(page).getByRole('button', { name: 'B1', exact: true }).click()
+  await expect(areaPill(page)).toContainText(`Underground · floor 1 of ${floors.length}`)
 })
 
 test('a marker above a layered location lists the floors below it', async ({ page }) => {
@@ -203,11 +255,69 @@ test('a marker above a layered location lists the floors below it', async ({ pag
   await expect(info).toContainText(
     `Surface · ${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} below`,
   )
-  await expect(info.getByRole('list', { name: 'Floors' }).getByRole('listitem')).toHaveCount(
-    floors.length,
-  )
-  // None of them is the marker's own: it is above ground
+  await expect(floorButtons(info)).toHaveCount(floors.length)
+  // None of them is on view: the marker is above ground
   await expect(info.locator('[aria-current="true"]')).toHaveCount(0)
+  // Nor has the map switched to a floor: a marker that is not a teleport point only selects
+  await expect(areaPill(page)).toHaveCount(0)
+})
+
+test('tapping a teleport point switches the map to its floor; the surface is a tap away', async ({
+  page,
+}) => {
+  const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
+  const floors = floorsOfGroup('teyvat', marker.groupId as number)
+  const position = floors.indexOf(marker.floorId as number) + 1
+  const heading = `Underground · floor ${position} of ${floors.length}`
+  await openTeyvat(page)
+  await expect(areaPill(page)).toHaveCount(0)
+
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toContainText(heading)
+
+  // The pill outlives the selection and offers the way back up
+  await page.getByRole('button', { name: 'Deselect marker' }).click()
+  await expect(panel(page)).toHaveCount(0)
+  await expect(areaPill(page)).toContainText(heading)
+  await areaPill(page).getByRole('button', { name: 'Surface' }).click()
+  await expect(areaPill(page)).toHaveCount(0)
+
+  // A teleport point on the surface brings the surface back as well
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toContainText(heading)
+  const surface = findTappableMarker(
+    'teyvat',
+    onTheSurface,
+    VIEWPORT,
+    defaultSelectionPoints().filter((p) => p.id !== marker.id),
+  )
+  await tapMarker(page, surface)
+  await expect(areaPill(page)).toHaveCount(0)
+  await expect(panel(page)).toContainText('传送锚点')
+})
+
+test('leaving for another region or map shows the surface again', async ({ page }) => {
+  const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
+  const rail = page.getByRole('navigation', { name: 'Map switcher' })
+
+  await openTeyvat(page)
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toBeVisible()
+  await rail.getByRole('button', { name: 'Liyue', exact: true }).click()
+  await expect(areaPill(page)).toHaveCount(0)
+
+  // Back to the opening view, where the marker can be tapped where it was
+  await page.reload()
+  await expect(page.getByText(markerTotal(defaultSelectionPoints().length))).toBeVisible({
+    timeout: 30_000,
+  })
+  await tapMarker(page, marker)
+  await expect(areaPill(page)).toBeVisible()
+  // Another map has no such floor, and coming back to Teyvat means picking a region, which
+  // shows the surface on its own. What a user sees after the round trip is the surface.
+  await openMap(page, 'enkanomiya')
+  await openMap(page, 'teyvat')
+  await expect(areaPill(page)).toHaveCount(0)
 })
 
 test.describe('on a small screen', () => {
@@ -241,5 +351,11 @@ test.describe('on a small screen', () => {
       (box?.y ?? 0) < (hud?.y ?? 0) + (hud?.height ?? 0) &&
       (hud?.y ?? 0) < (box?.y ?? 0) + (box?.height ?? 0)
     expect(overlaps).toBe(false)
+
+    // The area pill names the floor from the top center
+    const pill = await areaPill(page).boundingBox()
+    expect(pill).not.toBeNull()
+    expect(pill?.y).toBeGreaterThanOrEqual(0)
+    expect((pill?.x ?? 0) + (pill?.width ?? 0)).toBeLessThanOrEqual(small.width)
   })
 })

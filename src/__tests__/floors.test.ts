@@ -1,9 +1,15 @@
 import {
+  areaFloorId,
+  areaGroupId,
+  areaShare,
   buildFloorSets,
   type FloorGroupDef,
+  floorArea,
+  isDimmed,
   isUnderground,
   levelOf,
   namedFloorCode,
+  sameLocation,
 } from '@/data/floors'
 import { buildPoint } from './factories'
 
@@ -145,5 +151,43 @@ describe('where a point sits', () => {
     expect(levelOf(buildPoint({ iconSign: 1, groupId: 9, floorId: 1 }), sets)).toEqual({
       kind: 'underground',
     })
+  })
+})
+
+describe('areas', () => {
+  test('a floor is an area, named by its location and its floor', () => {
+    expect(floorArea(20, 112)).toBe('20:112')
+    expect(areaGroupId('20:112')).toBe(20)
+    expect(areaFloorId('20:112')).toBe(112)
+  })
+
+  test('two areas are the same location when their locations match, whatever the floor', () => {
+    expect(sameLocation('7:10', '7:30')).toBe(true)
+    expect(sameLocation('7:10', '8:10')).toBe(false)
+  })
+
+  test('on the surface everything shows in full', () => {
+    expect(areaShare({ underground: false }, null)).toBe(1)
+    expect(areaShare({ underground: true, area: '7:10' }, null)).toBe(1)
+  })
+
+  test('on a floor: that floor in full, the rest of its location nearly so, the rest faded', () => {
+    expect(areaShare({ underground: true, area: '7:10' }, '7:10')).toBe(1)
+    // The map has no floor image: the other floors' markers are what leads to those floors
+    expect(areaShare({ underground: true, area: '7:30' }, '7:10')).toBe(0.65)
+    expect(areaShare({ underground: false }, '7:10')).toBe(0.3)
+    expect(areaShare({ underground: true, area: '8:10' }, '7:10')).toBe(0.15)
+    expect(areaShare({ underground: true }, '7:10')).toBe(0.15)
+  })
+
+  test('underground markers are darkened, except in the location on view', () => {
+    expect(isDimmed({ underground: false }, null)).toBe(false)
+    expect(isDimmed({ underground: true }, null)).toBe(true)
+    // On the floor on view, and on the other floors of its location, colour is what tells
+    // the location's markers apart from the rest
+    expect(isDimmed({ underground: true, area: '7:10' }, '7:10')).toBe(false)
+    expect(isDimmed({ underground: true, area: '7:30' }, '7:10')).toBe(false)
+    expect(isDimmed({ underground: true, area: '8:10' }, '7:10')).toBe(true)
+    expect(isDimmed({ underground: true }, '7:10')).toBe(true)
   })
 })

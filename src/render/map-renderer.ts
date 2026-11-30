@@ -1,4 +1,5 @@
 import { Application, Container, WebGLRenderer, WebGPURenderer } from 'pixi.js'
+import type { Area } from '@/data/floors'
 import { Camera, type CameraTarget } from './camera'
 import { GestureController } from './gesture-controller'
 import type { MarkerAtlas } from './marker-atlas'
@@ -81,6 +82,12 @@ export class MapRenderer {
   // Collected (checked) marker ids -> translucent rendering
   setCheckedIds(ids: ReadonlySet<string>): void {
     this.markerLayer.setCheckedIds(ids)
+    this.requestRender()
+  }
+
+  // The area on view: the surface, or one floor of a layered location
+  setActiveArea(area: Area): void {
+    this.markerLayer.setActiveArea(area)
     this.requestRender()
   }
 
