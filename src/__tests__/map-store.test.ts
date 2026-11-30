@@ -95,3 +95,34 @@ describe('map store selection', () => {
     expect(useMapUiStore.getState().activeMapSlug).toBe('enkanomiya')
   })
 })
+
+describe('map store area', () => {
+  beforeEach(() => {
+    useMapUiStore.setState({ activeMapSlug: TEYVAT_SLUG, activeArea: null })
+  })
+
+  test('the area on view is set, and cleared for the surface', () => {
+    useMapUiStore.getState().setActiveArea('20:112')
+    expect(useMapUiStore.getState().activeArea).toBe('20:112')
+    useMapUiStore.getState().setActiveArea(null)
+    expect(useMapUiStore.getState().activeArea).toBeNull()
+  })
+
+  test('leaving for another map shows the surface again', () => {
+    useMapUiStore.getState().setActiveArea('20:112')
+    useMapUiStore.getState().setActiveMap('enkanomiya')
+    expect(useMapUiStore.getState().activeArea).toBeNull()
+  })
+
+  test('staying on the same map keeps the area on view', () => {
+    useMapUiStore.getState().setActiveArea('20:112')
+    useMapUiStore.getState().setActiveMap(TEYVAT_SLUG)
+    expect(useMapUiStore.getState().activeArea).toBe('20:112')
+  })
+
+  test('jumping to a region shows the surface again', () => {
+    useMapUiStore.getState().setActiveArea('20:112')
+    useMapUiStore.getState().goToRegion('liyue')
+    expect(useMapUiStore.getState().activeArea).toBeNull()
+  })
+})

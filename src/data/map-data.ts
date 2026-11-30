@@ -1,6 +1,12 @@
 import { useQuery } from '@tanstack/react-query'
 import { useMemo } from 'react'
-import { buildFloorSets, type FloorSet, isUnderground, TELEPORT_GROUP_ID } from '@/data/floors'
+import {
+  buildFloorSets,
+  type FloorSet,
+  floorArea,
+  isUnderground,
+  TELEPORT_GROUP_ID,
+} from '@/data/floors'
 import {
   type FloorGroupSnapshot,
   type OfficialLabel,
@@ -170,6 +176,9 @@ export function useSelectedMarkers(catalog: Catalog | undefined, selectedLabelId
         x: pixel.x,
         y: pixel.y,
         underground: isUnderground(p),
+        ...(p.groupId !== undefined && p.floorId !== undefined
+          ? { area: floorArea(p.groupId, p.floorId) }
+          : {}),
       }
     })
   }, [catalog, selected, atlasQuery.data])

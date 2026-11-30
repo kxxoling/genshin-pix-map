@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import type { Area } from '@/data/floors'
 import type { MapStats } from '@/render/map-renderer'
 
 // The main world map; every other map is a separate tile pyramid
@@ -11,6 +12,9 @@ type MapUiState = {
   selectedMarkerId: string | null
   // Region picked from another map: Teyvat opens, then flies there once its renderer is ready
   pendingRegionId: string | null
+  // The area on view: the surface (null) or one floor of a layered location. Where the user is
+  // looking right now: it is left behind with the map or the region they leave
+  activeArea: Area
   // Whether the switcher rail is unfolded. Kept here rather than in the rail itself: switching
   // to a map that is not loaded yet swaps the whole scene for a loading screen, and a value
   // local to the rail would reset with it
@@ -21,6 +25,7 @@ type MapUiState = {
   checkedMarkerIds: Record<string, true>
   setStats: (stats: MapStats) => void
   setSelectedMarker: (id: string | null) => void
+  setActiveArea: (area: Area) => void
   setActiveMap: (slug: string) => void
   goToRegion: (regionId: string) => void
   consumePendingRegion: () => string | null
@@ -68,29 +73,34 @@ export const useMapUiStore = create<MapUiState>()(
       stats: null,
       selectedMarkerId: null,
       pendingRegionId: null,
+      activeArea: null,
       railOpen: RAIL_OPEN_AT_START,
       activeMapSlug: TEYVAT_SLUG,
       selectedItemIdsByMap: {},
       checkedMarkerIds: {},
       setStats: (stats) => set({ stats }),
       setSelectedMarker: (selectedMarkerId) => set({ selectedMarkerId }),
+      setActiveArea: (activeArea) => set({ activeArea }),
       setActiveMap: (activeMapSlug) =>
         set((s) => {
           if (s.activeMapSlug === activeMapSlug) return {}
-          // Leaving Teyvat abandons a pending region so it cannot fire on another map
+          // Leaving a map shows the surface of the next one; leaving Teyvat also abandons a
+          // pending region so it cannot fire on another map
           return {
             activeMapSlug,
             selectedMarkerId: null,
+            activeArea: null,
             pendingRegionId: activeMapSlug === TEYVAT_SLUG ? s.pendingRegionId : null,
           }
         }),
       // Jump to a Teyvat region: fly right away when already there, otherwise switch first and
-      // let the Teyvat renderer pick the region up once it is ready
+      // let the Teyvat renderer pick the region up once it is ready. Regions are on the surface.
       goToRegion: (regionId) =>
         set({
           pendingRegionId: regionId,
           activeMapSlug: TEYVAT_SLUG,
           selectedMarkerId: null,
+          activeArea: null,
         }),
       // Hands the pending region over exactly once
       consumePendingRegion: () => {

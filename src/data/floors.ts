@@ -139,6 +139,56 @@ export function levelOf(point: LevelPoint, sets: ReadonlyMap<number, FloorSet>):
   return { kind: 'underground', layer: point.z || undefined }
 }
 
+// ---- Areas: what the map is showing ----
+
 // The top-level label group of every teleport point (传送点): waypoints, statues, domains and
-// the like. Tapping one is for going there, not for picking it up: it cannot be collected.
+// the like. Tapping one of them switches the map to the area it is in, as it does in the game.
 export const TELEPORT_GROUP_ID = 1
+
+// The area on view: the surface (null), or one floor of one layered location, as "groupId:floorId"
+export type Area = string | null
+
+export function floorArea(groupId: number, floorId: number): string {
+  return `${groupId}:${floorId}`
+}
+
+export function areaGroupId(area: string): number {
+  return Number(area.slice(0, area.indexOf(':')))
+}
+
+export function areaFloorId(area: string): number {
+  return Number(area.slice(area.indexOf(':') + 1))
+}
+
+// What a marker is as far as areas go: the floor it sits on, where it has one
+export type AreaMarker = { underground: boolean; area?: string }
+
+// Whether two areas are floors of the same layered location
+export function sameLocation(a: string, b: string): boolean {
+  return areaGroupId(a) === areaGroupId(b)
+}
+
+// How much of a marker shows while a floor is on view. The map has no floor image, so the markers
+// are all there is to show what a floor holds, and a floor can hold a single marker: the other
+// floors of the location therefore stay plainly visible, as the way to those floors. The surface
+// fades (it is the way back up) and the rest of the underground more.
+export function areaShare(marker: AreaMarker, area: Area): number {
+  if (area === null || marker.area === area) {
+    return 1
+  }
+  if (marker.area !== undefined && sameLocation(marker.area, area)) {
+    return 0.65
+  }
+  return marker.underground ? 0.15 : 0.3
+}
+
+// Underground markers are drawn darker than the rest to tell them apart, except in the location
+// on view: there every marker is underground, and what sets the floors of that location apart
+// from the rest is that they keep their colour. So they stay recognisable as the way to
+// those floors.
+export function isDimmed(marker: AreaMarker, area: Area): boolean {
+  if (!marker.underground || marker.area === area) {
+    return false
+  }
+  return area === null || marker.area === undefined || !sameLocation(marker.area, area)
+}
