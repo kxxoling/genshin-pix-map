@@ -26,14 +26,34 @@ export type FloorDef = {
   name: string
   short?: string
   overlay?: FloorOverlayDef
+  /** The points that open the floor: what the official entrance guide highlights */
+  entrances?: readonly number[]
 }
-export type FloorGroupDef = { id: number; name: string; floors: FloorDef[] }
+export type FloorGroupDef = {
+  id: number
+  name: string
+  floors: FloorDef[]
+  /** Where the official map puts the location's entrance marker, in game coords; [0, 0] when it has none */
+  entrance?: readonly [number, number]
+}
 
 // One floor of a layered location
-export type Floor = { id: number; name: string; code: string; overlay?: FloorOverlayDef }
+export type Floor = {
+  id: number
+  name: string
+  code: string
+  overlay?: FloorOverlayDef
+  /** The points that open the floor, empty where the snapshot names none */
+  entrances: readonly number[]
+}
 
-// The floors of one layered location, top floor first
-export type FloorSet = { groupId: number; floors: readonly Floor[] }
+// The floors of one layered location, top floor first. `entrance` is where the location is
+// entered from the surface, as a marker of its own; null where the official map has none
+export type FloorSet = {
+  groupId: number
+  floors: readonly Floor[]
+  entrance: { x: number; y: number } | null
+}
 
 export type Level =
   // Above ground; `below` is the layered location underneath, where there is one
@@ -97,6 +117,9 @@ export function floorOverlayRect(
   }
 }
 
+// The floors the snapshot names no entrance for
+const NO_ENTRANCES: readonly number[] = []
+
 // Floors of every layered location on a map. The definitions give names, codes and order;
 // whatever the points know beyond them (a floor without a definition, or every floor when the
 // snapshot has no definitions at all) is appended in id order. A floor without a code gets the
@@ -115,6 +138,11 @@ export function buildFloorSets(
     takenByGroup.set(def.id, taken)
     sets.set(def.id, {
       groupId: def.id,
+      // [0, 0] is how the snapshot says the official map has no entrance marker for the location
+      entrance:
+        def.entrance && (def.entrance[0] !== 0 || def.entrance[1] !== 0)
+          ? { x: def.entrance[0], y: def.entrance[1] }
+          : null,
       floors: def.floors.map((floor, index) => {
         const code = named[index] ?? freeFloorCode(taken)
         taken.add(code)
@@ -122,6 +150,7 @@ export function buildFloorSets(
           id: floor.id,
           name: floor.name,
           code,
+          entrances: floor.entrances ?? NO_ENTRANCES,
           ...(floor.overlay ? { overlay: floor.overlay } : {}),
         }
       }),
@@ -142,16 +171,21 @@ export function buildFloorSets(
     floors.add(p.floorId)
   }
   for (const [groupId, floorIds] of unlisted) {
-    const known = sets.get(groupId)?.floors ?? []
+    const defined = sets.get(groupId)
+    const known = defined?.floors ?? []
     const taken = takenByGroup.get(groupId) ?? new Set<string>()
     const extra = [...floorIds]
       .sort((a, b) => a - b)
       .map((id) => {
         const code = freeFloorCode(taken)
         taken.add(code)
-        return { id, name: '', code }
+        return { id, name: '', code, entrances: NO_ENTRANCES }
       })
-    sets.set(groupId, { groupId, floors: [...known, ...extra] })
+    sets.set(groupId, {
+      groupId,
+      floors: [...known, ...extra],
+      entrance: defined?.entrance ?? null,
+    })
   }
   return sets
 }
@@ -166,6 +200,19 @@ export function levelOf(point: LevelPoint, sets: ReadonlyMap<number, FloorSet>):
     return { kind: 'floor', set, floor: set.floors[position], position: position + 1 }
   }
   return { kind: 'underground', layer: point.z || undefined }
+}
+
+// How a floor is named in a line: by its code and name where it has a name, otherwise by its
+// position among the location's floors. The one floor of a location has no position to speak of
+export function floorHeading(
+  floor: Pick<Floor, 'code' | 'name'>,
+  position: number,
+  count: number,
+): string {
+  if (floor.name) {
+    return `Underground · ${floor.code} ${floor.name}`
+  }
+  return count > 1 ? `Underground · floor ${position} of ${count}` : 'Underground'
 }
 
 // ---- Areas: what the map is showing ----

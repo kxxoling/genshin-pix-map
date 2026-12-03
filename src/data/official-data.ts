@@ -43,7 +43,16 @@ export type FloorGroupSnapshot = {
   id: number
   name: string
   groundName: string
-  floors: { id: number; name: string; short?: string; overlay?: FloorOverlayDef }[]
+  /** Where the official map puts the location's entrance marker, in game coords; [0, 0] when it has none */
+  entrance?: [number, number]
+  floors: {
+    id: number
+    name: string
+    short?: string
+    overlay?: FloorOverlayDef
+    /** The points that open the floor: what the official entrance guide highlights */
+    entrances?: number[]
+  }[]
 }
 
 export function snapshotBase(slug: string): string {

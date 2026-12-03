@@ -1,11 +1,30 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { test as base, expect, type Page } from '@playwright/test'
+import { buildFloorSets, type Floor, type FloorGroupDef } from '../../data/floors'
 import { mapDisplayName } from '../../data/map-names'
 import { homeView } from '../../render/official-tiles'
 
 // Shared E2E fixtures: import test/expect from here, never from @playwright/test directly
-export const test = base.extend({})
+
+// CI checks out the committed snapshot pointer, which can lack a file the working tree already
+// holds: floors.json was such a file. E2E_WITHOUT_FLOORS=1 runs the suite against a snapshot
+// like that, without touching the submodule: the app gets what a dev server answers for a file
+// the snapshot lacks (the page itself, not JSON) for every floors.json, and the helpers below
+// read no floor definitions.
+const WITHOUT_FLOORS = process.env.E2E_WITHOUT_FLOORS === '1'
+
+export const test = base.extend({
+  page: async ({ page }, use) => {
+    if (WITHOUT_FLOORS) {
+      // A test's own route is registered later and so answers first
+      await page.route('**/floors.json', (route) =>
+        route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>x</title>' }),
+      )
+    }
+    await use(page)
+  },
+})
 export { expect }
 
 // Perf sampling contract: perf.spec parks its promise on window.__perfDone
@@ -207,16 +226,28 @@ export function teleportLabelIds(): Set<number> {
   return new Set((group?.children ?? []).map((leaf) => leaf.id))
 }
 
-// ---- Floors (mirrors src/data/floors.ts) ----
+// ---- Floors ----
 
-// The floors of a layered location as the app infers them while the snapshot has no floor
-// definitions: the distinct floor ids its points sit on, in id order
-export function floorsOfGroup(slug: string, groupId: number): number[] {
-  const ids = new Set<number>()
-  for (const p of loadPoints(slug)) {
-    if (p.groupId === groupId && p.floorId !== undefined) {
-      ids.add(p.floorId)
-    }
+// The floor definitions of a map as the app reads them: the snapshot's floors.json where it has
+// one (it is missing from older snapshots), and none otherwise, in which case the app infers the
+// floors from the points
+function loadFloors(slug: string): FloorGroupDef[] | undefined {
+  if (WITHOUT_FLOORS) return undefined
+  let parsed: FloorGroupDef[]
+  try {
+    parsed = loadJson<FloorGroupDef[]>(`${slug}/floors.json`)
+  } catch {
+    return undefined
   }
-  return [...ids].sort((a, b) => a - b)
+  return parsed.length > 0 ? parsed : undefined
+}
+
+// The floors of a layered location, exactly as the app builds them: order, codes and names
+export function floorsOf(slug: string, groupId: number): readonly Floor[] {
+  return buildFloorSets(loadPoints(slug), loadFloors(slug)).get(groupId)?.floors ?? []
+}
+
+// What the button of a floor reads where there is room for its name
+export function floorButtonText(floor: Floor): string {
+  return floor.name ? `${floor.code} ${floor.name}` : floor.code
 }
