@@ -45,6 +45,8 @@ export type Catalog = {
   itemByLabel: ReadonlyMap<number, CatalogItem>
   /** The floors of every layered location on the map, by location id */
   floorSets: ReadonlyMap<number, FloorSet>
+  /** The points that open a floor of a layered location, wherever the snapshot names them */
+  entrancePointIds: ReadonlySet<number>
   /** The point types that are teleport points (传送点): tapping one switches the area on view */
   teleportLabelIds: ReadonlySet<number>
 }
@@ -109,6 +111,15 @@ function buildCatalog(
       }
     }
   }
+  const floorSets = buildFloorSets(points, floorDefs)
+  const entrancePointIds = new Set<number>()
+  for (const set of floorSets.values()) {
+    for (const floor of set.floors) {
+      for (const id of floor.entrances) {
+        entrancePointIds.add(id)
+      }
+    }
+  }
   return {
     slug,
     meta,
@@ -116,7 +127,8 @@ function buildCatalog(
     groups,
     points,
     itemByLabel,
-    floorSets: buildFloorSets(points, floorDefs),
+    floorSets,
+    entrancePointIds,
     teleportLabelIds,
   }
 }

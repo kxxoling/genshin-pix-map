@@ -1,7 +1,6 @@
 import type { ActiveFloor } from '@/components/map/use-active-floor'
-import { floorArea } from '@/data/floors'
+import { floorArea, floorHeading } from '@/data/floors'
 import { FloorSwitcher } from './floor-switcher'
-import { floorHeading } from './marker-level'
 
 type ActiveAreaPillProps = {
   active: ActiveFloor
@@ -14,6 +13,9 @@ type ActiveAreaPillProps = {
 // area, and clear of everything else the app lays over the map.
 export function ActiveAreaPill({ active, onPickFloor, onSurface }: ActiveAreaPillProps) {
   const position = active.set.floors.indexOf(active.floor) + 1
+  // A location with one floor has no other floor to offer here: the heading names it, and the
+  // surface is the only way left
+  const switchesFloors = active.set.floors.length > 1
   return (
     <div
       role="status"
@@ -21,14 +23,16 @@ export function ActiveAreaPill({ active, onPickFloor, onSurface }: ActiveAreaPil
       className="absolute top-3 left-1/2 z-10 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-lg border border-white/10 bg-neutral-900/90 p-1 backdrop-blur-sm"
     >
       <span className="whitespace-nowrap px-1.5 text-xs text-neutral-200">
-        {floorHeading(position, active.set.floors.length)}
+        {floorHeading(active.floor, position, active.set.floors.length)}
       </span>
-      <FloorSwitcher
-        floors={active.set.floors}
-        currentId={active.floor.id}
-        onPick={(floor) => onPickFloor(floorArea(active.set.groupId, floor.id))}
-        compact
-      />
+      {switchesFloors ? (
+        <FloorSwitcher
+          floors={active.set.floors}
+          currentId={active.floor.id}
+          onPick={(floor) => onPickFloor(floorArea(active.set.groupId, floor.id))}
+          compact
+        />
+      ) : null}
       <button
         type="button"
         className="rounded px-2 py-0.5 text-xs text-sky-200 hover:bg-sky-500/20"

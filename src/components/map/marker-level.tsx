@@ -1,5 +1,5 @@
 import type { Level } from '@/data/floors'
-import { areaFloorId, areaGroupId, DEPTH_LAYERS, floorArea } from '@/data/floors'
+import { areaFloorId, areaGroupId, DEPTH_LAYERS, floorArea, floorHeading } from '@/data/floors'
 import { useMapUiStore } from '@/state/map-store'
 import { FloorSwitcher } from './floor-switcher'
 
@@ -9,11 +9,6 @@ type MarkerLevelProps = {
   level: Level
   // Picking a floor of the marker's location puts that floor on view
   onPickFloor: (area: string) => void
-}
-
-// "Underground · floor 2 of 6": how a floor is named in a line, counted from the top floor
-export function floorHeading(position: number, count: number): string {
-  return `Underground · floor ${position} of ${count}`
 }
 
 // Where the selected marker sits, in one line, followed by the floors of the layered location it
@@ -43,7 +38,7 @@ export function MarkerLevel({ level, onPickFloor }: MarkerLevelProps) {
   const floors = location.floors
   const heading =
     level.kind === 'floor'
-      ? floorHeading(level.position, floors.length)
+      ? floorHeading(level.floor, level.position, floors.length)
       : `Surface · ${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} below`
   // The floor on view is the current one, not the marker's own: the buttons say where the map is
   // and where a click takes it

@@ -1,9 +1,11 @@
 import type { Locator, Page } from '@playwright/test'
+import { type Floor, floorHeading } from '../../data/floors'
 import {
   defaultSelectionPoints,
   expect,
   findTappableMarker,
-  floorsOfGroup,
+  floorButtonText,
+  floorsOf,
   homeScreenPosition,
   markerTotal,
   openMap,
@@ -23,6 +25,11 @@ const collected = (page: Page) => page.getByRole('checkbox', { name: 'Collected'
 // The floors of a location, as buttons, wherever they are shown
 const floorButtons = (scope: Page | Locator) =>
   scope.getByRole('list', { name: 'Floors' }).getByRole('button')
+// A floor's button in the marker's panel (code and name) and in the pill (code alone)
+const panelFloorButton = (page: Page, floor: Floor) =>
+  panel(page).getByRole('button', { name: floorButtonText(floor), exact: true })
+const pillFloorButton = (page: Page, floor: Floor) =>
+  areaPill(page).getByRole('button', { name: floor.code, exact: true })
 
 // Opens Teyvat and waits until its opening markers are on screen
 async function openTeyvat(page: Page) {
@@ -73,7 +80,7 @@ async function collectedIds(page: Page): Promise<string[]> {
 // On a floor of a layered location with at least three floors, so that "which of how many"
 // has something to say. Every opening marker is a teleport point.
 const onAFloor = (p: SnapshotPoint) =>
-  Boolean(p.iconSign) && p.groupId !== undefined && floorsOfGroup('teyvat', p.groupId).length >= 3
+  Boolean(p.iconSign) && p.groupId !== undefined && floorsOf('teyvat', p.groupId).length >= 3
 
 const onTheSurface = (p: SnapshotPoint) => !p.iconSign
 
@@ -145,20 +152,19 @@ test('a marker with nothing underneath says nothing about floors', async ({ page
 
 test('a marker on a floor says which floor it is on and how many there are', async ({ page }) => {
   const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
-  const floors = floorsOfGroup('teyvat', marker.groupId as number)
-  const position = floors.indexOf(marker.floorId as number) + 1
+  const floors = floorsOf('teyvat', marker.groupId as number)
+  const position = floors.findIndex((floor) => floor.id === marker.floorId) + 1
   await openTeyvat(page)
   await tapMarker(page, marker)
 
   const info = panel(page)
   await expect(info).toBeVisible()
-  await expect(info).toContainText(`Underground · floor ${position} of ${floors.length}`)
+  await expect(info).toContainText(floorHeading(floors[position - 1], position, floors.length))
   const buttons = floorButtons(info)
   await expect(buttons).toHaveCount(floors.length)
-  // Without floor definitions the buttons carry the code alone, and the floor on view is the
-  // current one
+  // Every opening marker is a teleport point, so the tap put the marker's own floor on view
   for (const [index, button] of (await buttons.all()).entries()) {
-    await expect(button).toHaveText(`B${index + 1}`)
+    await expect(button).toHaveText(floorButtonText(floors[index]))
     await expectCurrentFloor(button, index === position - 1)
   }
 })
@@ -167,7 +173,7 @@ test('the floors and their names come from floors.json where the snapshot has it
   page,
 }) => {
   const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
-  const ids = floorsOfGroup('teyvat', marker.groupId as number)
+  const ids = floorsOf('teyvat', marker.groupId as number).map((floor) => floor.id)
   // Listed deepest floor first, so that it is the file's order that shows, not the ids'
   const definitions = [
     {
@@ -210,7 +216,7 @@ async function mockFloorMap(
   marker: SnapshotPoint,
   response: { contentType: string; body: string | Buffer },
 ): Promise<string[]> {
-  const ids = floorsOfGroup('teyvat', marker.groupId as number)
+  const ids = floorsOf('teyvat', marker.groupId as number).map((floor) => floor.id)
   const definitions = [
     {
       id: marker.groupId,
@@ -247,7 +253,7 @@ async function mockFloorMap(
 
 test('the floor on view shows its own map image over the base map', async ({ page }) => {
   const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
-  const ids = floorsOfGroup('teyvat', marker.groupId as number)
+  const ids = floorsOf('teyvat', marker.groupId as number).map((floor) => floor.id)
   const other = ids.indexOf(marker.floorId as number) === 0 ? 1 : 0
   const requested = await mockFloorMap(page, marker, {
     contentType: 'image/png',
@@ -298,29 +304,27 @@ test('the floor buttons change the floor on view, from the panel and from the pi
   page,
 }) => {
   const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
-  const floors = floorsOfGroup('teyvat', marker.groupId as number)
-  const position = floors.indexOf(marker.floorId as number) + 1
+  const floors = floorsOf('teyvat', marker.groupId as number)
+  const position = floors.findIndex((floor) => floor.id === marker.floorId) + 1
   // Two other floors to go to; the location has three floors at the least
   const [other, third] = [1, 2, 3].filter((number) => number !== position)
-  const onView = (number: number) => `Underground · floor ${number} of ${floors.length}`
-  const floorButton = (scope: Page | Locator, code: string) =>
-    scope.getByRole('button', { name: code, exact: true })
+  const onView = (number: number) => floorHeading(floors[number - 1], number, floors.length)
   await openTeyvat(page)
   await tapMarker(page, marker)
   await expect(areaPill(page)).toContainText(onView(position))
 
   // From the marker's panel. The panel keeps saying where the marker is, and marks the
   // floor on view rather than the marker's own
-  await floorButton(panel(page), `B${other}`).click()
+  await panelFloorButton(page, floors[other - 1]).click()
   await expect(areaPill(page)).toContainText(onView(other))
   await expect(panel(page)).toContainText(onView(position))
-  await expectCurrentFloor(floorButton(panel(page), `B${other}`), true)
-  await expectCurrentFloor(floorButton(panel(page), `B${position}`), false)
+  await expectCurrentFloor(panelFloorButton(page, floors[other - 1]), true)
+  await expectCurrentFloor(panelFloorButton(page, floors[position - 1]), false)
 
   // From the pill, once nothing is selected
   await page.getByRole('button', { name: 'Deselect marker' }).click()
   await expect(panel(page)).toHaveCount(0)
-  await floorButton(areaPill(page), `B${third}`).click()
+  await pillFloorButton(page, floors[third - 1]).click()
   await expect(areaPill(page)).toContainText(onView(third))
   await areaPill(page).getByRole('button', { name: 'Surface' }).click()
   await expect(areaPill(page)).toHaveCount(0)
@@ -330,21 +334,21 @@ test('from above a location, a floor button goes down to that floor', async ({ p
   // Cave mouths (洞口) stand above ground at a location with floors underneath
   const mouths = pointsOfLabel('teyvat', '洞口')
   const marker = findTappableMarker('teyvat', onTheSurface, VIEWPORT, mouths)
-  const floors = floorsOfGroup('teyvat', marker.groupId as number)
+  const floors = floorsOf('teyvat', marker.groupId as number)
   await openTeyvat(page)
   await showType(page, '地标', '洞口')
 
   await tapMarker(page, marker)
   await expect(areaPill(page)).toHaveCount(0)
-  await panel(page).getByRole('button', { name: 'B1', exact: true }).click()
-  await expect(areaPill(page)).toContainText(`Underground · floor 1 of ${floors.length}`)
+  await floorButtons(panel(page)).nth(0).click()
+  await expect(areaPill(page)).toContainText(floorHeading(floors[0], 1, floors.length))
 })
 
 test('a marker above a layered location lists the floors below it', async ({ page }) => {
   // Cave mouths (洞口) are above ground where a location with floors underneath begins
   const mouths = pointsOfLabel('teyvat', '洞口')
   const marker = findTappableMarker('teyvat', onTheSurface, VIEWPORT, mouths)
-  const floors = floorsOfGroup('teyvat', marker.groupId as number)
+  const floors = floorsOf('teyvat', marker.groupId as number)
   await openTeyvat(page)
   await showType(page, '地标', '洞口')
 
@@ -364,9 +368,9 @@ test('tapping a teleport point switches the map to its floor; the surface is a t
   page,
 }) => {
   const marker = findTappableMarker('teyvat', onAFloor, VIEWPORT)
-  const floors = floorsOfGroup('teyvat', marker.groupId as number)
-  const position = floors.indexOf(marker.floorId as number) + 1
-  const heading = `Underground · floor ${position} of ${floors.length}`
+  const floors = floorsOf('teyvat', marker.groupId as number)
+  const position = floors.findIndex((floor) => floor.id === marker.floorId) + 1
+  const heading = floorHeading(floors[position - 1], position, floors.length)
   await openTeyvat(page)
   await expect(areaPill(page)).toHaveCount(0)
 

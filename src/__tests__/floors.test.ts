@@ -5,6 +5,7 @@ import {
   buildFloorSets,
   type FloorGroupDef,
   floorArea,
+  floorHeading,
   floorOverlayRect,
   isDimmed,
   isUnderground,
@@ -34,6 +35,19 @@ describe('floor codes', () => {
   })
 })
 
+describe('floor headings', () => {
+  test('a floor with a name is its code and name', () => {
+    expect(floorHeading({ code: 'B4', name: '梅洛彼得堡·生产区下层' }, 5, 6)).toBe(
+      'Underground · B4 梅洛彼得堡·生产区下层',
+    )
+  })
+
+  test('a floor without a name is its position, unless it is the only floor', () => {
+    expect(floorHeading({ code: 'B2', name: '' }, 2, 3)).toBe('Underground · floor 2 of 3')
+    expect(floorHeading({ code: 'B1', name: '' }, 1, 1)).toBe('Underground')
+  })
+})
+
 describe('what counts as underground', () => {
   test('any icon sign but zero, as on the official map', () => {
     expect(isUnderground(buildPoint())).toBe(false)
@@ -51,40 +65,62 @@ describe('what counts as underground', () => {
 describe('floors of a map', () => {
   const inFloor = (groupId: number, floorId: number) =>
     buildPoint({ id: groupId * 100 + floorId, iconSign: 1, groupId, floorId })
+  // A floor as the app builds it for one that opens through no named point
+  const floor = (id: number, name: string, code: string) => ({ id, name, code, entrances: [] })
 
   test('without definitions: every location the points mention, its floors in id order', () => {
     const sets = buildFloorSets([inFloor(7, 30), inFloor(7, 10), inFloor(7, 20), inFloor(8, 50)])
     expect(sets.get(7)?.floors).toEqual([
-      { id: 10, name: '', code: 'B1' },
-      { id: 20, name: '', code: 'B2' },
-      { id: 30, name: '', code: 'B3' },
+      floor(10, '', 'B1'),
+      floor(20, '', 'B2'),
+      floor(30, '', 'B3'),
     ])
-    expect(sets.get(8)?.floors.map((floor) => floor.id)).toEqual([50])
+    expect(sets.get(8)?.floors.map((f) => f.id)).toEqual([50])
   })
 
   test('with definitions: names and order are the definitions, floors without points included', () => {
     // Listed neither in id order nor with every floor numbered: both come from the definition.
-    // The map image is the definition's, and a floor it gives none has no such field
+    // The map image and the points that open a floor are the definition's too; a floor the
+    // definition gives none of them has no image and no such points
     const overlay = { file: 'overlays/30.png', left: 1, top: 2, right: 3, bottom: 4 }
     const defs: FloorGroupDef[] = [
       {
         id: 7,
         name: '',
         floors: [
-          { id: 30, name: '接待处', short: 'B1', overlay },
+          { id: 30, name: '接待处', short: 'B1', overlay, entrances: [106342, 106343] },
           { id: 10, name: '监舍区' },
-          { id: 20, name: '无覆之间·三层' },
+          { id: 20, name: '无覆之间·三层', entrances: [] },
           { id: 40, name: '空的楼层' },
         ],
       },
     ]
     const sets = buildFloorSets([inFloor(7, 10), inFloor(7, 30)], defs)
     expect(sets.get(7)?.floors).toEqual([
-      { id: 30, name: '接待处', code: 'B1', overlay },
-      { id: 10, name: '监舍区', code: 'B2' },
-      { id: 20, name: '无覆之间·三层', code: 'B3' },
-      { id: 40, name: '空的楼层', code: 'B4' },
+      { ...floor(30, '接待处', 'B1'), overlay, entrances: [106342, 106343] },
+      floor(10, '监舍区', 'B2'),
+      floor(20, '无覆之间·三层', 'B3'),
+      floor(40, '空的楼层', 'B4'),
     ])
+  })
+
+  test('the entrance marker is where the definition puts it; [0, 0] and nothing mean none', () => {
+    const withMarker = buildFloorSets(
+      [],
+      [{ id: 20, name: '', entrance: [-3542.49, -7072], floors: [{ id: 372, name: '列车站' }] }],
+    )
+    expect(withMarker.get(20)?.entrance).toEqual({ x: -3542.49, y: -7072 })
+    const none = buildFloorSets(
+      [],
+      [
+        { id: 20, name: '', entrance: [0, 0], floors: [{ id: 372, name: '列车站' }] },
+        { id: 21, name: '', floors: [{ id: 1, name: '' }] },
+      ],
+    )
+    expect(none.get(20)?.entrance).toBeNull()
+    expect(none.get(21)?.entrance).toBeNull()
+    // Inferred from the points alone, a location has no entrance marker either
+    expect(buildFloorSets([inFloor(7, 10)]).get(7)?.entrance).toBeNull()
   })
 
   test('a floor the definitions give no code takes a number its siblings leave', () => {
@@ -104,18 +140,22 @@ describe('floors of a map', () => {
     expect(
       buildFloorSets([], defs)
         .get(20)
-        ?.floors.map((floor) => floor.code),
+        ?.floors.map((f) => f.code),
     ).toEqual(['B6', 'B1', 'B2'])
   })
 
   test('a floor the points sit on but the definitions do not list comes last', () => {
-    const defs: FloorGroupDef[] = [{ id: 7, name: '', floors: [{ id: 10, name: '接待处' }] }]
-    const sets = buildFloorSets([inFloor(7, 10), inFloor(7, 99), inFloor(7, 55)], defs)
-    expect(sets.get(7)?.floors).toEqual([
-      { id: 10, name: '接待处', code: 'B1' },
-      { id: 55, name: '', code: 'B2' },
-      { id: 99, name: '', code: 'B3' },
+    const defs: FloorGroupDef[] = [
+      { id: 7, name: '', entrance: [5, 6], floors: [{ id: 10, name: '接待处' }] },
+    ]
+    const set = buildFloorSets([inFloor(7, 10), inFloor(7, 99), inFloor(7, 55)], defs).get(7)
+    expect(set?.floors).toEqual([
+      floor(10, '接待处', 'B1'),
+      floor(55, '', 'B2'),
+      floor(99, '', 'B3'),
     ])
+    // The location keeps its entrance marker
+    expect(set?.entrance).toEqual({ x: 5, y: 6 })
   })
 
   test('points outside every location change nothing', () => {
