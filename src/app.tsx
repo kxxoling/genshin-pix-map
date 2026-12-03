@@ -7,13 +7,14 @@ import { MapSwitcher } from '@/components/map/map-switcher'
 import { MarkerPanel } from '@/components/map/marker-panel'
 import { useActiveFloor } from '@/components/map/use-active-floor'
 import { useActiveMap } from '@/components/map/use-active-map'
+import { useEntrances } from '@/components/map/use-entrances'
+import { useMapTaps } from '@/components/map/use-map-taps'
 import { useRegionFlight } from '@/components/map/use-region-flight'
 import { useSelectedMarker } from '@/components/map/use-selected-marker'
 import type { Area } from '@/data/floors'
 import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
 import { homeView } from '@/render/official-tiles'
-import type { MapMarker } from '@/render/types'
 import { useMapUiStore } from '@/state/map-store'
 
 export function App() {
@@ -43,20 +44,9 @@ function MapScene() {
   useRegionFlight(canvasRef, catalog)
 
   const handleStats = useCallback((stats: MapStats) => setStats(stats), [setStats])
-  // A tap selects; collecting is a deliberate act in the marker's panel, not a side effect of
-  // having looked at it. A teleport point also switches the map to the area it is in, as tapping
-  // one does in the game: the floor it sits on where it has one, the surface otherwise.
-  const handleMarkerTap = useCallback(
-    (marker: MapMarker | undefined) => {
-      const store = useMapUiStore.getState()
-      store.setSelectedMarker(marker?.id ?? null)
-      const point = marker && pointsById?.get(marker.id)
-      if (marker && point && catalog?.teleportLabelIds.has(point.labelId)) {
-        store.setActiveArea(point.iconSign && marker.area ? marker.area : null)
-      }
-    },
-    [catalog, pointsById],
-  )
+  // Which tap selects, and which one switches the area on view
+  const { onMarkerTap, onEntranceTap } = useMapTaps(catalog, pointsById)
+  const entrances = useEntrances(catalog)
   const handleDeselect = useCallback(() => {
     useMapUiStore.getState().setSelectedMarker(null)
   }, [])
@@ -89,9 +79,11 @@ function MapScene() {
         checkedIds={checkedIds}
         activeArea={activeArea}
         floorOverlay={activeFloor?.map}
+        entrances={entrances}
         initialView={initialView}
         onStats={handleStats}
-        onMarkerTap={handleMarkerTap}
+        onMarkerTap={onMarkerTap}
+        onEntranceTap={onEntranceTap}
       />
       <LayerPanel key={`layers-${slug}`} catalog={catalog} selectedLabelIds={selectedLabelIds} />
       <MapSwitcher />

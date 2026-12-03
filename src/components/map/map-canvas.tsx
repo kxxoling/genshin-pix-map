@@ -2,6 +2,7 @@ import { useCallback, useEffect, useImperativeHandle, useRef } from 'react'
 import type { Area } from '@/data/floors'
 import { cn } from '@/lib/utils'
 import type { CameraTarget } from '@/render/camera'
+import type { EntranceMarker } from '@/render/entrance-layer'
 import type { FloorOverlay } from '@/render/floor-overlay'
 import { MapRenderer, type MapStats } from '@/render/map-renderer'
 import type { MarkerAtlas } from '@/render/marker-atlas'
@@ -12,6 +13,8 @@ export type MapCanvasHandle = {
   flyTo: (target: CameraTarget) => void
 }
 
+const NO_ENTRANCES: readonly EntranceMarker[] = []
+
 type MapCanvasProps = {
   source: TileSource
   markers?: MapMarker[]
@@ -21,10 +24,13 @@ type MapCanvasProps = {
   activeArea?: Area
   // The map image of the floor on view, where the floor has one
   floorOverlay?: FloorOverlay
+  // The entrance marker of every layered location
+  entrances?: readonly EntranceMarker[]
   initialView?: CameraTarget
   className?: string
   onStats?: (stats: MapStats) => void
   onMarkerTap?: (marker: MapMarker | undefined) => void
+  onEntranceTap?: (groupId: number) => void
   handleRef?: React.Ref<MapCanvasHandle>
 }
 
@@ -37,10 +43,12 @@ export function MapCanvas({
   checkedIds,
   activeArea,
   floorOverlay,
+  entrances,
   initialView,
   className,
   onStats,
   onMarkerTap,
+  onEntranceTap,
   handleRef,
 }: MapCanvasProps) {
   const containerRef = useRef<HTMLDivElement>(null)
@@ -48,6 +56,7 @@ export function MapCanvas({
   // Callbacks go through refs: registered once, they survive renderer rebuilds
   const onStatsRef = useRef(onStats)
   const onMarkerTapRef = useRef(onMarkerTap)
+  const onEntranceTapRef = useRef(onEntranceTap)
 
   // A flyTo issued before the renderer finished initializing plays once it is ready.
   // The target belongs to this MapCanvas instance, not to one effect run: StrictMode remounts
@@ -70,17 +79,19 @@ export function MapCanvas({
   useEffect(() => {
     onStatsRef.current = onStats
     onMarkerTapRef.current = onMarkerTap
+    onEntranceTapRef.current = onEntranceTap
   })
 
   // The atlas hot-swaps through a ref (like markers): as a lifecycle dep it would rebuild the renderer
   const atlasRef = useRef(atlas)
 
-  // markers/checkedIds/activeArea/floorOverlay also go through refs so the create callback can
-  // re-apply whatever arrived while the renderer was still initializing
+  // The rest go through refs too so the create callback can re-apply whatever arrived while the
+  // renderer was still initializing
   const markersRef = useRef<MapMarker[]>(markers ?? [])
   const checkedIdsRef = useRef(checkedIds)
   const activeAreaRef = useRef<Area>(activeArea ?? null)
   const floorOverlayRef = useRef(floorOverlay)
+  const entrancesRef = useRef<readonly EntranceMarker[]>(entrances ?? NO_ENTRANCES)
 
   useEffect(() => {
     const container = containerRef.current
@@ -101,6 +112,7 @@ export function MapCanvas({
         rendererRef.current = renderer
         renderer.onStats((stats) => onStatsRef.current?.(stats))
         renderer.onMarkerTap((marker) => onMarkerTapRef.current?.(marker))
+        renderer.onEntranceTap((groupId) => onEntranceTapRef.current?.(groupId))
         renderer.setMarkers(markersRef.current)
         if (atlasRef.current) {
           renderer.setMarkerAtlas(atlasRef.current)
@@ -110,6 +122,7 @@ export function MapCanvas({
         }
         renderer.setActiveArea(activeAreaRef.current)
         renderer.setFloorOverlay(floorOverlayRef.current)
+        renderer.setEntrances(entrancesRef.current)
         const pending = pendingFlyRef.current
         if (pending) {
           pendingFlyRef.current = null
@@ -170,6 +183,12 @@ export function MapCanvas({
     floorOverlayRef.current = floorOverlay
     rendererRef.current?.setFloorOverlay(floorOverlay)
   }, [floorOverlay])
+
+  // The entrance markers of the map
+  useEffect(() => {
+    entrancesRef.current = entrances ?? NO_ENTRANCES
+    rendererRef.current?.setEntrances(entrancesRef.current)
+  }, [entrances])
 
   return <div ref={containerRef} className={cn('relative h-full w-full', className)} />
 }

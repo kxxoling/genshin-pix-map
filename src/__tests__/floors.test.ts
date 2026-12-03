@@ -1,8 +1,12 @@
 import {
+  areaAfterEntranceTap,
+  areaAfterTap,
   areaFloorId,
   areaGroupId,
   areaShare,
   buildFloorSets,
+  entranceFade,
+  entranceShare,
   type FloorGroupDef,
   floorArea,
   floorHeading,
@@ -10,7 +14,9 @@ import {
   isDimmed,
   isUnderground,
   levelOf,
+  NEAR_ZOOM,
   namedFloorCode,
+  SURFACE_SHARE,
   sameLocation,
 } from '@/data/floors'
 import { buildPoint } from './factories'
@@ -256,5 +262,66 @@ describe('areas', () => {
     expect(isDimmed({ underground: true, area: '7:30' }, '7:10')).toBe(false)
     expect(isDimmed({ underground: true, area: '8:10' }, '7:10')).toBe(true)
     expect(isDimmed({ underground: true }, '7:10')).toBe(true)
+  })
+})
+
+describe('entrance markers', () => {
+  test('in full on the surface and in their own location, faded in any other', () => {
+    expect(entranceShare(20, null)).toBe(1)
+    // Inside the location the marker is the way out
+    expect(entranceShare(20, '20:112')).toBe(1)
+    expect(entranceShare(20, '7:10')).toBe(SURFACE_SHARE)
+  })
+
+  test('recede at a distance and come forward with the zoom, in full from near zoom on', () => {
+    const far = entranceFade(-4)
+    expect(far).toBeGreaterThan(0.5)
+    expect(far).toBeLessThan(1)
+    expect(entranceFade(-3)).toBeGreaterThan(far)
+    expect(entranceFade(NEAR_ZOOM)).toBe(1)
+    expect(entranceFade(0)).toBe(1)
+    // Never below the far share, whatever a map's range
+    expect(entranceFade(-6)).toBe(far)
+  })
+})
+
+describe('taps', () => {
+  const plain = { underground: false, entrance: false, teleport: false }
+  const waypoint = (underground: boolean) => ({
+    underground,
+    area: '7:10',
+    entrance: false,
+    teleport: true,
+  })
+  // A cave mouth above ground that the snapshot names as opening the floor "7:10"
+  const mouth = { underground: false, area: '7:10', entrance: true, teleport: false }
+
+  test('a point that is neither a teleport point nor an entrance only selects', () => {
+    expect(areaAfterTap(plain, null)).toBeUndefined()
+    expect(areaAfterTap({ ...waypoint(true), teleport: false }, '7:30')).toBeUndefined()
+  })
+
+  test('a teleport point brings the floor it is on, or the surface', () => {
+    expect(areaAfterTap(waypoint(true), null)).toBe('7:10')
+    expect(areaAfterTap(waypoint(false), '7:10')).toBeNull()
+  })
+
+  test('a cave mouth above ground is a door: down into the floor it opens, and up from it', () => {
+    expect(areaAfterTap(mouth, null)).toBe('7:10')
+    expect(areaAfterTap(mouth, '7:30')).toBe('7:10')
+    expect(areaAfterTap(mouth, '7:10')).toBeNull()
+  })
+
+  test('an entrance below ground brings its floor and stays there, like a teleport point', () => {
+    const passage = { ...mouth, underground: true }
+    expect(areaAfterTap(passage, null)).toBe('7:10')
+    expect(areaAfterTap(passage, '7:10')).toBe('7:10')
+  })
+
+  test('an entrance marker leads to the first floor listed, and out of any floor of its location', () => {
+    const location = { groupId: 20, floors: [{ id: 122 }, { id: 42 }] }
+    expect(areaAfterEntranceTap(location, null)).toBe('20:122')
+    expect(areaAfterEntranceTap(location, '7:10')).toBe('20:122')
+    expect(areaAfterEntranceTap(location, '20:42')).toBeNull()
   })
 })

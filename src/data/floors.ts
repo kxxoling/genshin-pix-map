@@ -244,6 +244,12 @@ export function sameLocation(a: string, b: string): boolean {
   return areaGroupId(a) === areaGroupId(b)
 }
 
+// How much a marker shows while another area than its own is on view: the other floors of the
+// location nearly in full, the surface and the rest of the underground faded
+const SIBLING_SHARE = 0.65
+export const SURFACE_SHARE = 0.3
+const UNDERGROUND_SHARE = 0.15
+
 // How much of a marker shows while a floor is on view. The map has no floor image, so the markers
 // are all there is to show what a floor holds, and a floor can hold a single marker: the other
 // floors of the location therefore stay plainly visible, as the way to those floors. The surface
@@ -253,9 +259,34 @@ export function areaShare(marker: AreaMarker, area: Area): number {
     return 1
   }
   if (marker.area !== undefined && sameLocation(marker.area, area)) {
-    return 0.65
+    return SIBLING_SHARE
   }
-  return marker.underground ? 0.15 : 0.3
+  return marker.underground ? UNDERGROUND_SHARE : SURFACE_SHARE
+}
+
+// How much of a location's entrance marker shows while an area is on view: the surface shows
+// every one in full, and so does the location it belongs to, where it is the way out. In any
+// other location it fades like the surface markers do.
+export function entranceShare(groupId: number, area: Area): number {
+  if (area === null || areaGroupId(area) === groupId) {
+    return 1
+  }
+  return SURFACE_SHARE
+}
+
+// How much of an entrance marker shows at a zoom. Zoomed out to a whole continent the markers
+// would be a map full of them, so they recede; from NEAR_ZOOM on, where a single one is a place
+// to go, they show in full
+const FAR_ZOOM = -4
+export const NEAR_ZOOM = -2
+const FAR_SHARE = 0.55
+
+export function entranceFade(zoom: number): number {
+  if (zoom >= NEAR_ZOOM) {
+    return 1
+  }
+  const near = Math.max(0, (zoom - FAR_ZOOM) / (NEAR_ZOOM - FAR_ZOOM))
+  return FAR_SHARE + (1 - FAR_SHARE) * near
 }
 
 // Underground markers are drawn darker than the rest to tell them apart, except in the location
@@ -267,4 +298,46 @@ export function isDimmed(marker: AreaMarker, area: Area): boolean {
     return false
   }
   return area === null || marker.area === undefined || !sameLocation(marker.area, area)
+}
+
+// ---- Taps: which tap takes the map where ----
+
+// What a tapped point is, as far as its tap goes
+export type TapPoint = {
+  underground: boolean
+  // The floor of a layered location the point opens or sits on, where it has one
+  area?: string
+  // A point the snapshot names as opening its floor: mostly cave mouths above ground, and
+  // passages and waypoints below
+  entrance: boolean
+  // A teleport point (传送点)
+  teleport: boolean
+}
+
+// The area a tapped point puts on view; undefined when the tap only selects it. A teleport point,
+// and an entrance point below ground, bring the floor they are on, or the surface when they are
+// on the surface. An entrance point above ground is a door: tapped from anywhere but the floor
+// it opens, that floor comes on view; tapped while that floor is on view, the surface does.
+export function areaAfterTap(point: TapPoint, onView: Area): Area | undefined {
+  if (point.entrance && !point.underground) {
+    if (point.area === undefined) return undefined
+    return onView === point.area ? null : point.area
+  }
+  if (point.teleport || point.entrance) {
+    return point.underground && point.area !== undefined ? point.area : null
+  }
+  return undefined
+}
+
+// The area a location's entrance marker puts on view when tapped: the location's first floor
+// while anything else is on view, and the surface while a floor of that location is
+export function areaAfterEntranceTap(
+  location: { groupId: number; floors: readonly { id: number }[] },
+  onView: Area,
+): Area {
+  if (onView !== null && areaGroupId(onView) === location.groupId) {
+    return null
+  }
+  const first = location.floors[0]
+  return first ? floorArea(location.groupId, first.id) : onView
 }
