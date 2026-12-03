@@ -226,6 +226,67 @@ export function teleportLabelIds(): Set<number> {
   return new Set((group?.children ?? []).map((leaf) => leaf.id))
 }
 
+// ---- Pixels ----
+
+// A piece of the page, in CSS px
+export type Clip = { x: number; y: number; width: number; height: number }
+
+export function captureClip(page: Page, clip: Clip): Promise<Buffer> {
+  return page.screenshot({ clip })
+}
+
+// Pixels a channel has to differ by, added up over red, green and blue, to count as changed:
+// more than the noise of two decodings of the same terrain, less than a faded marker over it
+const CHANGED_PIXEL_DELTA = 40
+
+// How many pixels two captures of the same piece of the page differ in. The map is a canvas:
+// nothing of what it draws is in the DOM, so whether something is drawn on it is told from its
+// pixels: the piece with it is compared to the piece without
+export async function countChangedPixels(
+  page: Page,
+  before: Buffer,
+  after: Buffer,
+): Promise<number> {
+  // Typed as a tuple, so that the page function's parameters are known one by one
+  const captures: [string, string, number] = [
+    before.toString('base64'),
+    after.toString('base64'),
+    CHANGED_PIXEL_DELTA,
+  ]
+  return page.evaluate(async ([first, second, delta]) => {
+    const decode = async (png: string) => {
+      const img = new Image()
+      img.src = `data:image/png;base64,${png}`
+      await img.decode()
+      return img
+    }
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return 0
+    const pixels = async (png: string) => {
+      const img = await decode(png)
+      canvas.width = img.width
+      canvas.height = img.height
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.drawImage(img, 0, 0)
+      return ctx.getImageData(0, 0, canvas.width, canvas.height).data
+    }
+    const one = await pixels(first)
+    const two = await pixels(second)
+    let count = 0
+    for (let i = 0; i < one.length; i += 4) {
+      const change =
+        Math.abs(one[i] - two[i]) +
+        Math.abs(one[i + 1] - two[i + 1]) +
+        Math.abs(one[i + 2] - two[i + 2])
+      if (change > delta) {
+        count++
+      }
+    }
+    return count
+  }, captures)
+}
+
 // ---- Floors ----
 
 // The floor definitions of a map as the app reads them: the snapshot's floors.json where it has
@@ -242,12 +303,49 @@ function loadFloors(slug: string): FloorGroupDef[] | undefined {
   return parsed.length > 0 ? parsed : undefined
 }
 
-// The floors of a layered location, exactly as the app builds them: order, codes and names
+// The floors of a map, exactly as the app builds them. Building them walks every point of the
+// map, so it happens once per map
+const floorSetsBySlug = new Map<string, ReturnType<typeof buildFloorSets>>()
+function floorSets(slug: string): ReturnType<typeof buildFloorSets> {
+  let sets = floorSetsBySlug.get(slug)
+  if (!sets) {
+    sets = buildFloorSets(loadPoints(slug), loadFloors(slug))
+    floorSetsBySlug.set(slug, sets)
+  }
+  return sets
+}
+
+// The floors of a layered location: order, codes and names as the app shows them
 export function floorsOf(slug: string, groupId: number): readonly Floor[] {
-  return buildFloorSets(loadPoints(slug), loadFloors(slug)).get(groupId)?.floors ?? []
+  return floorSets(slug).get(groupId)?.floors ?? []
+}
+
+// The points the snapshot names as opening a floor of a layered location
+export function entrancePointIds(slug: string): ReadonlySet<number> {
+  const ids = new Set<number>()
+  for (const location of floorSets(slug).values()) {
+    for (const floor of location.floors) {
+      for (const id of floor.entrances) {
+        ids.add(id)
+      }
+    }
+  }
+  return ids
 }
 
 // What the button of a floor reads where there is room for its name
 export function floorButtonText(floor: Floor): string {
   return floor.name ? `${floor.code} ${floor.name}` : floor.code
+}
+
+// Shows a type that is not among the opening ones: its group starts folded
+export async function showType(page: Page, groupName: string, typeName: string): Promise<void> {
+  const layers = page.locator('aside')
+  await layers.getByRole('button', { name: new RegExp(groupName) }).click()
+  await layers.getByText(typeName, { exact: true }).click()
+  await expect(
+    page.getByText(
+      markerTotal(defaultSelectionPoints().length + pointsOfLabel(TEYVAT, typeName).length),
+    ),
+  ).toBeVisible({ timeout: 15_000 })
 }

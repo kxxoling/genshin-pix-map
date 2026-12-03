@@ -11,6 +11,7 @@ import {
   openMap,
   pointsOfLabel,
   type SnapshotPoint,
+  showType,
   teleportLabelIds,
   test,
   type Viewport,
@@ -42,18 +43,6 @@ async function openTeyvat(page: Page) {
 async function tapMarker(page: Page, marker: SnapshotPoint, viewport: Viewport = VIEWPORT) {
   const at = homeScreenPosition('teyvat', marker, viewport)
   await page.mouse.click(at.x, at.y)
-}
-
-// Shows a type that is not among the opening ones: its group starts folded
-async function showType(page: Page, groupName: string, typeName: string) {
-  const layers = page.locator('aside')
-  await layers.getByRole('button', { name: new RegExp(groupName) }).click()
-  await layers.getByText(typeName, { exact: true }).click()
-  await expect(
-    page.getByText(
-      markerTotal(defaultSelectionPoints().length + pointsOfLabel('teyvat', typeName).length),
-    ),
-  ).toBeVisible({ timeout: 15_000 })
 }
 
 // The id the app knows a snapshot point under
@@ -327,40 +316,6 @@ test('the floor buttons change the floor on view, from the panel and from the pi
   await pillFloorButton(page, floors[third - 1]).click()
   await expect(areaPill(page)).toContainText(onView(third))
   await areaPill(page).getByRole('button', { name: 'Surface' }).click()
-  await expect(areaPill(page)).toHaveCount(0)
-})
-
-test('from above a location, a floor button goes down to that floor', async ({ page }) => {
-  // Cave mouths (洞口) stand above ground at a location with floors underneath
-  const mouths = pointsOfLabel('teyvat', '洞口')
-  const marker = findTappableMarker('teyvat', onTheSurface, VIEWPORT, mouths)
-  const floors = floorsOf('teyvat', marker.groupId as number)
-  await openTeyvat(page)
-  await showType(page, '地标', '洞口')
-
-  await tapMarker(page, marker)
-  await expect(areaPill(page)).toHaveCount(0)
-  await floorButtons(panel(page)).nth(0).click()
-  await expect(areaPill(page)).toContainText(floorHeading(floors[0], 1, floors.length))
-})
-
-test('a marker above a layered location lists the floors below it', async ({ page }) => {
-  // Cave mouths (洞口) are above ground where a location with floors underneath begins
-  const mouths = pointsOfLabel('teyvat', '洞口')
-  const marker = findTappableMarker('teyvat', onTheSurface, VIEWPORT, mouths)
-  const floors = floorsOf('teyvat', marker.groupId as number)
-  await openTeyvat(page)
-  await showType(page, '地标', '洞口')
-
-  await tapMarker(page, marker)
-  const info = panel(page)
-  await expect(info).toContainText(
-    `Surface · ${floors.length} ${floors.length === 1 ? 'floor' : 'floors'} below`,
-  )
-  await expect(floorButtons(info)).toHaveCount(floors.length)
-  // None of them is on view: the marker is above ground
-  await expect(info.locator('[aria-current="true"]')).toHaveCount(0)
-  // Nor has the map switched to a floor: a marker that is not a teleport point only selects
   await expect(areaPill(page)).toHaveCount(0)
 })
 
