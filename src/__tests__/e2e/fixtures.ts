@@ -3,7 +3,8 @@ import { resolve } from 'node:path'
 import { test as base, expect, type Page } from '@playwright/test'
 import { buildFloorSets, type Floor, type FloorGroupDef } from '../../data/floors'
 import { mapDisplayName } from '../../data/map-names'
-import { homeView } from '../../render/official-tiles'
+import { boundsOf, fitView, mapInsets } from '../../render/fit-view'
+import { homeView, tileGridSize } from '../../render/official-tiles'
 
 // Shared E2E fixtures: import test/expect from here, never from @playwright/test directly
 
@@ -348,4 +349,75 @@ export async function showType(page: Page, groupName: string, typeName: string):
       markerTotal(defaultSelectionPoints().length + pointsOfLabel(TEYVAT, typeName).length),
     ),
   ).toBeVisible({ timeout: 15_000 })
+}
+
+// ---- The way in ----
+
+// What a test shows the way in for: a marker on a floor of the opening selection, and two more
+// markers near it to stand in for the points that open the floor
+export type WayInCase = {
+  target: SnapshotPoint
+  entrances: readonly [SnapshotPoint, SnapshotPoint]
+  // The view the app flies to: the three of them in the room the insets leave, at a zoom of the
+  // map. Game coords go to world px the way the app converts them
+  view: { x: number; y: number; zoom: number }
+}
+
+// How far from the target the stand-ins lie: near enough for the fitted view to be close to the
+// markers' own scale, apart enough for a line to be drawn between them
+const STAND_IN_MIN_DISTANCE = 150
+const STAND_IN_MAX_DISTANCE = 450
+
+// The first marker that has all of it, and whose fitted view lies inside the map: at an edge the
+// camera pulls a view back in, and the flight would not end where the fit says.
+export function wayInCase(viewport: Viewport, slug = TEYVAT): WayInCase {
+  const meta = loadMeta(slug)
+  const points = defaultSelectionPoints(slug)
+  const distance = (a: SnapshotPoint, b: SnapshotPoint) => Math.hypot(a.x - b.x, a.y - b.y)
+  const { cols, rows } = tileGridSize(meta, 0)
+  for (const target of points) {
+    if (!target.iconSign || target.groupId === undefined || target.floorId === undefined) continue
+    const [first, second] = points
+      .filter((p) => {
+        if (p.iconSign) return false
+        const far = distance(p, target)
+        return far >= STAND_IN_MIN_DISTANCE && far <= STAND_IN_MAX_DISTANCE
+      })
+      .sort((a, b) => distance(a, target) - distance(b, target))
+    if (!first || !second) continue
+    const world = (p: SnapshotPoint) => ({ x: p.x + meta.origin[0], y: p.y + meta.origin[1] })
+    const bounds = boundsOf([target, first, second].map(world))
+    if (!bounds) continue
+    const view = fitView(bounds, viewport, mapInsets(viewport), {
+      min: meta.minZoom,
+      max: meta.maxZoom,
+    })
+    const halfWidth = viewport.width / 2 / 2 ** view.zoom
+    const halfHeight = viewport.height / 2 / 2 ** view.zoom
+    const inside =
+      view.x >= halfWidth &&
+      view.x + halfWidth <= cols * 256 &&
+      view.y >= halfHeight &&
+      view.y + halfHeight <= rows * 256
+    if (inside) {
+      return { target, entrances: [first, second], view }
+    }
+  }
+  throw new Error(`no marker on "${slug}" has a way in to show`)
+}
+
+// Where a point lies on screen at a view of the map (world px and zoom), as homeScreenPosition
+// does for the opening view
+export function screenPositionAt(
+  slug: string,
+  point: { x: number; y: number },
+  view: { x: number; y: number; zoom: number },
+  viewport: Viewport,
+): { x: number; y: number } {
+  const meta = loadMeta(slug)
+  const scale = 2 ** view.zoom
+  return {
+    x: (point.x + meta.origin[0] - view.x) * scale + viewport.width / 2,
+    y: (point.y + meta.origin[1] - view.y) * scale + viewport.height / 2,
+  }
 }

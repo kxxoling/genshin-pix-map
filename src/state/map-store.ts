@@ -15,6 +15,10 @@ type MapUiState = {
   // The area on view: the surface (null) or one floor of a layered location. Where the user is
   // looking right now: it is left behind with the map or the region they leave
   activeArea: Area
+  // The selected marker whose way in is shown, where one is shown. Like the area, it says where
+  // the user is looking: it is left behind with the marker, the area, the map or the region
+  // they leave
+  wayIn: string | null
   // Whether the switcher rail is unfolded. Kept here rather than in the rail itself: switching
   // to a map that is not loaded yet swaps the whole scene for a loading screen, and a value
   // local to the rail would reset with it
@@ -26,6 +30,7 @@ type MapUiState = {
   setStats: (stats: MapStats) => void
   setSelectedMarker: (id: string | null) => void
   setActiveArea: (area: Area) => void
+  setWayIn: (markerId: string | null) => void
   setActiveMap: (slug: string) => void
   goToRegion: (regionId: string) => void
   consumePendingRegion: () => string | null
@@ -74,13 +79,20 @@ export const useMapUiStore = create<MapUiState>()(
       selectedMarkerId: null,
       pendingRegionId: null,
       activeArea: null,
+      wayIn: null,
       railOpen: RAIL_OPEN_AT_START,
       activeMapSlug: TEYVAT_SLUG,
       selectedItemIdsByMap: {},
       checkedMarkerIds: {},
       setStats: (stats) => set({ stats }),
-      setSelectedMarker: (selectedMarkerId) => set({ selectedMarkerId }),
-      setActiveArea: (activeArea) => set({ activeArea }),
+      // Tapping the marker that is selected already leaves the way in to it
+      setSelectedMarker: (selectedMarkerId) =>
+        set((s) =>
+          s.selectedMarkerId === selectedMarkerId ? {} : { selectedMarkerId, wayIn: null },
+        ),
+      setActiveArea: (activeArea) =>
+        set((s) => (s.activeArea === activeArea ? {} : { activeArea, wayIn: null })),
+      setWayIn: (wayIn) => set({ wayIn }),
       setActiveMap: (activeMapSlug) =>
         set((s) => {
           if (s.activeMapSlug === activeMapSlug) return {}
@@ -90,6 +102,7 @@ export const useMapUiStore = create<MapUiState>()(
             activeMapSlug,
             selectedMarkerId: null,
             activeArea: null,
+            wayIn: null,
             pendingRegionId: activeMapSlug === TEYVAT_SLUG ? s.pendingRegionId : null,
           }
         }),
@@ -101,6 +114,7 @@ export const useMapUiStore = create<MapUiState>()(
           activeMapSlug: TEYVAT_SLUG,
           selectedMarkerId: null,
           activeArea: null,
+          wayIn: null,
         }),
       // Hands the pending region over exactly once
       consumePendingRegion: () => {
