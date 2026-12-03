@@ -126,3 +126,61 @@ describe('map store area', () => {
     expect(useMapUiStore.getState().activeArea).toBeNull()
   })
 })
+
+describe('map store way in', () => {
+  const show = () => {
+    useMapUiStore.getState().setWayIn('off-7')
+    expect(useMapUiStore.getState().wayIn).toBe('off-7')
+  }
+
+  beforeEach(() => {
+    useMapUiStore.setState({
+      activeMapSlug: TEYVAT_SLUG,
+      activeArea: '20:112',
+      selectedMarkerId: 'off-7',
+      wayIn: null,
+    })
+  })
+
+  test('is shown for a marker until that marker is left', () => {
+    show()
+    // Tapping the selected marker again does not leave it
+    useMapUiStore.getState().setSelectedMarker('off-7')
+    expect(useMapUiStore.getState().wayIn).toBe('off-7')
+    useMapUiStore.getState().setSelectedMarker('off-8')
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+    show()
+    useMapUiStore.getState().setSelectedMarker(null)
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+  })
+
+  test('is left with the area on view', () => {
+    show()
+    // Setting the area that is on view already is not leaving it
+    useMapUiStore.getState().setActiveArea('20:112')
+    expect(useMapUiStore.getState().wayIn).toBe('off-7')
+    useMapUiStore.getState().setActiveArea('20:42')
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+    show()
+    useMapUiStore.getState().setActiveArea(null)
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+  })
+
+  test('is left with the map and with a jump to a region', () => {
+    show()
+    // Staying on the map keeps it
+    useMapUiStore.getState().setActiveMap(TEYVAT_SLUG)
+    expect(useMapUiStore.getState().wayIn).toBe('off-7')
+    useMapUiStore.getState().setActiveMap('enkanomiya')
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+    show()
+    useMapUiStore.getState().goToRegion('liyue')
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+  })
+
+  test('is hidden on request', () => {
+    show()
+    useMapUiStore.getState().setWayIn(null)
+    expect(useMapUiStore.getState().wayIn).toBeNull()
+  })
+})

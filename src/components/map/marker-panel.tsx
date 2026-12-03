@@ -2,6 +2,7 @@ import { X } from 'lucide-react'
 import { MapCheckbox } from '@/components/ui/checkbox'
 import type { Level } from '@/data/floors'
 import { MarkerLevel } from './marker-level'
+import { WayInButton } from './way-in-button'
 
 type MarkerPanelProps = {
   name: string
@@ -13,6 +14,8 @@ type MarkerPanelProps = {
   onCheckedChange: (checked: boolean) => void
   // Picking a floor in the panel puts that floor on view
   onPickFloor: (area: string) => void
+  // The way into the marker's floor, where the snapshot knows one
+  wayIn?: { shown: boolean; onToggle: () => void }
   onClose: () => void
 }
 
@@ -27,6 +30,7 @@ export function MarkerPanel({
   checked,
   onCheckedChange,
   onPickFloor,
+  wayIn,
   onClose,
 }: MarkerPanelProps) {
   return (
@@ -57,6 +61,7 @@ export function MarkerPanel({
         </button>
       </div>
       <MarkerLevel level={level} onPickFloor={onPickFloor} />
+      {wayIn ? <WayInButton shown={wayIn.shown} onToggle={wayIn.onToggle} /> : null}
     </section>
   )
 }

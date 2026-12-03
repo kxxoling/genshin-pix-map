@@ -4,6 +4,7 @@ import { Camera, type CameraTarget } from './camera'
 import { EntranceLayer, type EntranceMarker } from './entrance-layer'
 import { type FloorOverlay, FloorOverlayLayer, type FloorOverlayState } from './floor-overlay'
 import { GestureController } from './gesture-controller'
+import { type Guide, GuideLayer } from './guide-layer'
 import type { MarkerAtlas } from './marker-atlas'
 import { MarkerLayer } from './marker-layer'
 import { TileCache } from './tile-cache'
@@ -13,6 +14,9 @@ import type { MapMarker, TileSource } from './types'
 
 export type MapStats = {
   zoom: number
+  // Where the camera looks (zoom-0 world px)
+  centerX: number
+  centerY: number
   renderer: 'webgl' | 'webgpu' | 'canvas'
   visibleTiles: number
   visibleMarkers: number
@@ -22,6 +26,8 @@ export type MapStats = {
   pendingTiles: number
   renderMs: number
   floorMap: FloorOverlayState
+  // Whether the way into the selected marker's floor is on view
+  wayIn: boolean
 }
 
 // Stats publish throttle (HUD refresh rate)
@@ -39,6 +45,7 @@ export class MapRenderer {
   private readonly tileCache: TileCache
   private readonly tileLayer: TileLayer
   private readonly floorOverlayLayer = new FloorOverlayLayer(() => this.requestRender())
+  private readonly guideLayer = new GuideLayer()
   private readonly entranceLayer = new EntranceLayer()
   private readonly markerLayer = new MarkerLayer()
   private gesture: GestureController | undefined
@@ -91,6 +98,12 @@ export class MapRenderer {
   // The entrance marker of every layered location that has one
   setEntrances(markers: readonly EntranceMarker[]): void {
     this.entranceLayer.setMarkers(markers)
+    this.onCameraChange()
+  }
+
+  // The way into the selected marker's floor; undefined takes it away
+  setGuide(guide: Guide | undefined): void {
+    this.guideLayer.show(guide)
     this.onCameraChange()
   }
 
@@ -156,6 +169,7 @@ export class MapRenderer {
     this.tileCache.destroy()
     this.markerLayer.destroy()
     this.floorOverlayLayer.destroy()
+    this.guideLayer.destroy()
     this.entranceLayer.destroy()
     this.tileLayer.destroy()
     this.app.destroy(
@@ -195,6 +209,7 @@ export class MapRenderer {
     this.world.addChild(
       this.tileLayer.root,
       this.floorOverlayLayer.root,
+      this.guideLayer.root,
       this.entranceLayer.root,
       this.markerLayer.root,
     )
@@ -271,6 +286,7 @@ export class MapRenderer {
       this.camera.viewport.height / 2 - this.camera.centerY * scale,
     )
     this.tileLayer.update(this.camera)
+    this.guideLayer.update(this.camera)
     this.entranceLayer.update(this.camera)
     this.markerLayer.update(this.camera)
     this.requestRender()
@@ -285,6 +301,8 @@ export class MapRenderer {
           : 'canvas'
     return {
       zoom: this.camera.zoom,
+      centerX: this.camera.centerX,
+      centerY: this.camera.centerY,
       renderer: rendererName,
       visibleTiles: this.tileLayer.visibleCount,
       visibleMarkers: this.markerLayer.visible,
@@ -294,6 +312,7 @@ export class MapRenderer {
       pendingTiles: this.tileCache.pendingCount,
       renderMs: this.lastRenderMs,
       floorMap: this.floorOverlayLayer.state,
+      wayIn: this.guideLayer.shown,
     }
   }
 

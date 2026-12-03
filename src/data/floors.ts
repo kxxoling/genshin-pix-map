@@ -289,6 +289,37 @@ export function entranceFade(zoom: number): number {
   return FAR_SHARE + (1 - FAR_SHARE) * near
 }
 
+// ---- The way in ----
+
+// A point by where it stands, in game coords
+export type WayPoint = { x: number; y: number }
+
+// The way into the floor a point sits on: the floor, and the points the snapshot names as
+// opening it, in the order it lists them, the point itself left out. Undefined for a point that
+// is not on a floor with entrances of its own, or that is the only one of them.
+export function wayInto(
+  target: LevelPoint & { id: number },
+  sets: ReadonlyMap<number, FloorSet>,
+  pointById: ReadonlyMap<number, WayPoint>,
+): { area: string; entrances: WayPoint[] } | undefined {
+  if (target.groupId === undefined || target.floorId === undefined) return undefined
+  const set = sets.get(target.groupId)
+  const floor = set?.floors.find((candidate) => candidate.id === target.floorId)
+  if (!floor) return undefined
+  const entrances: WayPoint[] = []
+  for (const id of floor.entrances) {
+    // A point the snapshot names but does not have is no way in
+    if (id === target.id) continue
+    const point = pointById.get(id)
+    if (point) {
+      entrances.push(point)
+    }
+  }
+  return entrances.length > 0
+    ? { area: floorArea(target.groupId, target.floorId), entrances }
+    : undefined
+}
+
 // Underground markers are drawn darker than the rest to tell them apart, except in the location
 // on view: there every marker is underground, and what sets the floors of that location apart
 // from the rest is that they keep their colour. So they stay recognisable as the way to

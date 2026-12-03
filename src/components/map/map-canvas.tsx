@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils'
 import type { CameraTarget } from '@/render/camera'
 import type { EntranceMarker } from '@/render/entrance-layer'
 import type { FloorOverlay } from '@/render/floor-overlay'
+import type { Guide } from '@/render/guide-layer'
 import { MapRenderer, type MapStats } from '@/render/map-renderer'
 import type { MarkerAtlas } from '@/render/marker-atlas'
 import type { MapMarker, TileSource } from '@/render/types'
@@ -26,6 +27,8 @@ type MapCanvasProps = {
   floorOverlay?: FloorOverlay
   // The entrance marker of every layered location
   entrances?: readonly EntranceMarker[]
+  // The way into the selected marker's floor, where it is shown
+  guide?: Guide
   initialView?: CameraTarget
   className?: string
   onStats?: (stats: MapStats) => void
@@ -44,6 +47,7 @@ export function MapCanvas({
   activeArea,
   floorOverlay,
   entrances,
+  guide,
   initialView,
   className,
   onStats,
@@ -92,6 +96,7 @@ export function MapCanvas({
   const activeAreaRef = useRef<Area>(activeArea ?? null)
   const floorOverlayRef = useRef(floorOverlay)
   const entrancesRef = useRef<readonly EntranceMarker[]>(entrances ?? NO_ENTRANCES)
+  const guideRef = useRef(guide)
 
   useEffect(() => {
     const container = containerRef.current
@@ -123,6 +128,7 @@ export function MapCanvas({
         renderer.setActiveArea(activeAreaRef.current)
         renderer.setFloorOverlay(floorOverlayRef.current)
         renderer.setEntrances(entrancesRef.current)
+        renderer.setGuide(guideRef.current)
         const pending = pendingFlyRef.current
         if (pending) {
           pendingFlyRef.current = null
@@ -189,6 +195,12 @@ export function MapCanvas({
     entrancesRef.current = entrances ?? NO_ENTRANCES
     rendererRef.current?.setEntrances(entrancesRef.current)
   }, [entrances])
+
+  // The way in is shown and hidden; nothing else about the canvas changes with it
+  useEffect(() => {
+    guideRef.current = guide
+    rendererRef.current?.setGuide(guide)
+  }, [guide])
 
   return <div ref={containerRef} className={cn('relative h-full w-full', className)} />
 }

@@ -11,6 +11,8 @@ import { useEntrances } from '@/components/map/use-entrances'
 import { useMapTaps } from '@/components/map/use-map-taps'
 import { useRegionFlight } from '@/components/map/use-region-flight'
 import { useSelectedMarker } from '@/components/map/use-selected-marker'
+import { useWayIn } from '@/components/map/use-way-in'
+import { viewportSize } from '@/components/map/viewport-size'
 import type { Area } from '@/data/floors'
 import { type Catalog, useOfficialCatalog, useSelectedMarkers } from '@/data/map-data'
 import type { MapStats } from '@/render/map-renderer'
@@ -47,6 +49,12 @@ function MapScene() {
   // Which tap selects, and which one switches the area on view
   const { onMarkerTap, onEntranceTap } = useMapTaps(catalog, pointsById)
   const entrances = useEntrances(catalog)
+  // The way into the selected marker's floor
+  const {
+    wayIn,
+    shown: wayInShown,
+    toggle: toggleWayIn,
+  } = useWayIn(canvasRef, catalog, selected, pointsById)
   const handleDeselect = useCallback(() => {
     useMapUiStore.getState().setSelectedMarker(null)
   }, [])
@@ -80,6 +88,7 @@ function MapScene() {
         activeArea={activeArea}
         floorOverlay={activeFloor?.map}
         entrances={entrances}
+        guide={wayInShown ? wayIn : undefined}
         initialView={initialView}
         onStats={handleStats}
         onMarkerTap={onMarkerTap}
@@ -103,6 +112,7 @@ function MapScene() {
           checked={checkedMarkerIds[selected.id] === true}
           onCheckedChange={() => useMapUiStore.getState().toggleMarkerCheck(selected.id)}
           onPickFloor={showArea}
+          wayIn={wayIn ? { shown: wayInShown, onToggle: toggleWayIn } : undefined}
           onClose={handleDeselect}
         />
       ) : null}
@@ -113,11 +123,6 @@ function MapScene() {
 }
 
 const NO_IDS: number[] = []
-
-// The map fills the viewport, so the window size is the container size
-function viewportSize() {
-  return { width: window.innerWidth, height: window.innerHeight }
-}
 
 // A map with no recorded selection gets the first group; an emptied selection is the user's choice
 function useDefaultSelection(catalog: Catalog | undefined, slug: string) {

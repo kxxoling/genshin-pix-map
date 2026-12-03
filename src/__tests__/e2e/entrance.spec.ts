@@ -11,9 +11,11 @@ import {
   markerTotal,
   pointsOfLabel,
   type SnapshotPoint,
+  screenPositionAt,
   showType,
   test,
   type Viewport,
+  wayInCase,
 } from './fixtures'
 
 // The viewport the project runs its tests at
@@ -189,4 +191,90 @@ test('a marker standing where an entrance marker stands keeps its tap', async ({
   // the surface on view
   await expect(panel(page)).toContainText('传送锚点')
   await expect(areaPill(page)).toHaveCount(0)
+})
+
+// ---- The way in ----
+
+test("the way in runs from the entrances of the marker's floor to it, in a view that shows them all", async ({
+  page,
+}) => {
+  const { target, entrances, view } = wayInCase(VIEWPORT)
+  // The snapshot names the two stand-ins as the points that open the marker's floor
+  await mockFloors(page, [
+    {
+      id: target.groupId,
+      name: '',
+      groundName: '提瓦特',
+      entrance: [0, 0],
+      floors: [
+        {
+          id: target.floorId,
+          name: '测试·洞窟',
+          short: 'B1',
+          entrances: entrances.map((point) => point.id),
+        },
+      ],
+    },
+  ])
+  await openTeyvat(page)
+  await tapMarker(page, target)
+  const show = panel(page).getByRole('button', { name: 'Show the way in' })
+  await expect(show).toHaveAttribute('aria-pressed', 'false')
+
+  await show.click()
+  // On view, with the camera where the view fitted on the entrances and the marker puts it
+  await expect(hudLine(page, 'way in shown')).toBeVisible()
+  await expect(hudLine(page, `zoom ${view.zoom.toFixed(2)} ·`)).toBeVisible()
+  await expect(hudLine(page, `at ${view.x.toFixed(1)} ${view.y.toFixed(1)}`)).toBeVisible()
+  await tilesSettled(page)
+  // Half way from an entrance to the marker, on screen at that view, is where a line of the way
+  // in runs
+  const from = screenPositionAt('teyvat', entrances[0], view, VIEWPORT)
+  const to = screenPositionAt('teyvat', target, view, VIEWPORT)
+  const middle = { x: Math.round((from.x + to.x) / 2), y: Math.round((from.y + to.y) / 2) }
+  const clip = { x: middle.x - 24, y: middle.y - 24, width: 48, height: 48 }
+  const shown = await captureClip(page, clip)
+
+  const hide = panel(page).getByRole('button', { name: 'Hide the way in' })
+  await expect(hide).toHaveAttribute('aria-pressed', 'true')
+  await hide.click()
+  await expect(hudLine(page, 'way in shown')).toHaveCount(0)
+  // The camera has not moved: what changed there is the line
+  const hidden = await captureClip(page, clip)
+  expect(await countChangedPixels(page, shown, hidden)).toBeGreaterThan(60)
+
+  // From the surface, showing the way in brings the floor of the marker on view
+  await areaPill(page).getByRole('button', { name: 'Surface' }).click()
+  await expect(areaPill(page)).toHaveCount(0)
+  await expect(show).toBeVisible()
+  await show.click()
+  await expect(hudLine(page, 'way in shown')).toBeVisible()
+  const heading = floorHeading({ code: 'B1', name: '测试·洞窟' }, 1, 1)
+  await expect(areaPill(page)).toContainText(heading)
+  // The way in belongs to the marker in that floor: it is left behind with the floor
+  await areaPill(page).getByRole('button', { name: 'Surface' }).click()
+  await expect(hudLine(page, 'way in shown')).toHaveCount(0)
+})
+
+test('a marker on a floor the snapshot names no entrance for has no way in to show', async ({
+  page,
+}) => {
+  const target = findTappableMarker(
+    'teyvat',
+    (p) => Boolean(p.iconSign) && p.groupId !== undefined && p.floorId !== undefined,
+    VIEWPORT,
+  )
+  await mockFloors(page, [
+    {
+      id: target.groupId,
+      name: '',
+      groundName: '提瓦特',
+      entrance: [0, 0],
+      floors: [{ id: target.floorId, name: '测试·孤层', short: 'B1' }],
+    },
+  ])
+  await openTeyvat(page)
+  await tapMarker(page, target)
+  await expect(panel(page)).toContainText(floorHeading({ code: 'B1', name: '测试·孤层' }, 1, 1))
+  await expect(panel(page).getByRole('button', { name: /the way in/ })).toHaveCount(0)
 })

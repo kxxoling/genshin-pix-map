@@ -18,6 +18,7 @@ import {
   namedFloorCode,
   SURFACE_SHARE,
   sameLocation,
+  wayInto,
 } from '@/data/floors'
 import { buildPoint } from './factories'
 
@@ -282,6 +283,58 @@ describe('entrance markers', () => {
     expect(entranceFade(0)).toBe(1)
     // Never below the far share, whatever a map's range
     expect(entranceFade(-6)).toBe(far)
+  })
+})
+
+describe('the way in', () => {
+  // A location of two floors; the first is opened by a mouth and a passage, and names a third
+  // point the snapshot does not have
+  const sets = buildFloorSets(
+    [],
+    [
+      {
+        id: 20,
+        name: '',
+        floors: [
+          { id: 112, name: '测试·上层', entrances: [501, 502, 999] },
+          { id: 113, name: '测试·下层' },
+        ],
+      },
+    ],
+  )
+  const pointById = new Map([
+    [501, { x: 10, y: 20 }],
+    [502, { x: 30, y: 40 }],
+  ])
+
+  test('is the floor of the point, and the points that open it, in the order listed', () => {
+    expect(wayInto({ id: 7, groupId: 20, floorId: 112 }, sets, pointById)).toEqual({
+      area: '20:112',
+      entrances: [
+        { x: 10, y: 20 },
+        { x: 30, y: 40 },
+      ],
+    })
+  })
+
+  test('leaves the point out where it opens the floor itself, and is nothing where it is the only one', () => {
+    expect(wayInto({ id: 501, groupId: 20, floorId: 112 }, sets, pointById)).toEqual({
+      area: '20:112',
+      entrances: [{ x: 30, y: 40 }],
+    })
+    expect(wayInto({ id: 502, groupId: 20, floorId: 112 }, sets, pointById)).toEqual({
+      area: '20:112',
+      entrances: [{ x: 10, y: 20 }],
+    })
+    const alone = new Map([[999, { x: 0, y: 0 }]])
+    expect(wayInto({ id: 999, groupId: 20, floorId: 112 }, sets, alone)).toBeUndefined()
+  })
+
+  test('is nothing on a floor without entrances, above a location, or outside one', () => {
+    expect(wayInto({ id: 7, groupId: 20, floorId: 113 }, sets, pointById)).toBeUndefined()
+    expect(wayInto({ id: 7, groupId: 20 }, sets, pointById)).toBeUndefined()
+    expect(wayInto({ id: 7 }, sets, pointById)).toBeUndefined()
+    expect(wayInto({ id: 7, groupId: 99, floorId: 112 }, sets, pointById)).toBeUndefined()
   })
 })
 
