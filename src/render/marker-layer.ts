@@ -1,4 +1,5 @@
 import { Container, Particle, ParticleContainer, Rectangle, Sprite } from 'pixi.js'
+import { type Area, areaShare, isDimmed } from '@/data/floors'
 import type { Camera } from './camera'
 import type { MarkerAtlas } from './marker-atlas'
 import { compareMarkers } from './marker-order'
@@ -10,6 +11,11 @@ const MARKER_SCREEN_SIZE = 28
 const HIT_RADIUS_PX = 22
 // Spatial-hash cell size (zoom-0 world px)
 const HASH_CELL = 64
+// Underground markers are darkened to this share of the icon's colour, with a slight cool cast:
+// brightness tells the two apart at a glance, while alpha stays free to mean "collected"
+const UNDERGROUND_TINT = 0x8f96ab
+// Collected (checked) markers are drawn this translucent
+const COLLECTED_ALPHA = 0.4
 
 // Marker layer: batched ParticleContainer rendering + spatial-hash culling and hit-testing
 // (ParticleContainer has no events or bounds; this layer implements interaction and culling itself)
@@ -126,21 +132,48 @@ export class MarkerLayer {
   setCheckedIds(ids: ReadonlySet<string>): void {
     if (ids.size === this.lastCheckedSize && this.sameChecks(ids)) return
     this.checkedIds = new Set(ids)
-    for (const [id, particle] of this.particleById) {
-      particle.alpha = this.checkedIds.has(id) ? 0.4 : 1
-    }
-    // color is a static attribute: re-upload after changing it
-    this.particles.update()
+    this.refreshAppearance()
     this.lastCheckedSize = ids.size
     this.lastCheckedKeys = [...ids].sort().join(',')
   }
 
+  // The area on view: markers outside it fade, and those in it lose the underground darkening
+  setActiveArea(area: Area): void {
+    if (area === this.activeArea) return
+    this.activeArea = area
+    this.refreshAppearance()
+  }
+
+  private activeArea: Area = null
   private checkedIds = new Set<string>()
   private lastCheckedSize = -1
   private lastCheckedKeys = ''
 
   private sameChecks(ids: ReadonlySet<string>): boolean {
     return [...ids].sort().join(',') === this.lastCheckedKeys
+  }
+
+  // Tint and alpha of a marker: darkened when underground unless the area on view is its own,
+  // faded when the area on view is another's, translucent when collected
+  private appearance(marker: MapMarker): { tint: number; alpha: number } {
+    const share = areaShare(marker, this.activeArea)
+    return {
+      tint: isDimmed(marker, this.activeArea) ? UNDERGROUND_TINT : 0xffffff,
+      alpha: share < 1 ? share : this.checkedIds.has(marker.id) ? COLLECTED_ALPHA : 1,
+    }
+  }
+
+  // tint and alpha are static attributes for this container: change them on every particle, then
+  // upload once
+  private refreshAppearance(): void {
+    for (const [id, particle] of this.particleById) {
+      const marker = this.markerById.get(id)
+      if (!marker) continue
+      const { tint, alpha } = this.appearance(marker)
+      particle.tint = tint
+      particle.alpha = alpha
+    }
+    this.particles.update()
   }
 
   setSelection(id: string | null): void {
@@ -168,7 +201,7 @@ export class MarkerLayer {
           y: marker.y,
           anchorX: 0.5,
           anchorY: 0.5,
-          alpha: this.checkedIds.has(marker.id) ? 0.4 : 1,
+          ...this.appearance(marker),
         }),
       )
       minX = Math.min(minX, marker.x)

@@ -5,9 +5,10 @@ import type { TileCoord, TileSource } from './types'
 
 // Official tile source: standard 256px pyramid (act-webstatic CDN)
 // Missing/ocean tiles 404 into transparent placeholders; see official-tiles.ts header for coordinates
-export function createOfficialTileSource(meta: OfficialMeta): TileSource {
+// The slug is bound at creation so the renderer never needs to know which map is active
+export function createOfficialTileSource(meta: OfficialMeta, slug: string): TileSource {
   return {
-    id: `official-${meta.mapVersion}`,
+    id: `official-${meta.mapId}-${meta.mapVersion}`,
     tileSize: 256,
     minZoom: meta.minZoom,
     maxZoom: meta.maxZoom,
@@ -19,7 +20,7 @@ export function createOfficialTileSource(meta: OfficialMeta): TileSource {
       // meta.tileUrlTemplate is snapshot-relative (tiles/...) and needs the mount prefix;
       // absolute/CDN templates from older snapshots pass through resolveSnapshotPath unchanged
       const res = await fetch(
-        resolveSnapshotPath(officialTileUrl(meta, coord.x, coord.y, coord.z)),
+        resolveSnapshotPath(officialTileUrl(meta, coord.x, coord.y, coord.z), slug),
         { signal },
       )
       if (res.status === 404) {
