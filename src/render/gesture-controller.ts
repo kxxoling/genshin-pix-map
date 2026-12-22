@@ -59,6 +59,8 @@ export class GestureController {
     this.target.setPointerCapture(e.pointerId)
     this.pointers.set(e.pointerId, this.toLocal(e.clientX, e.clientY))
     this.stopInertia()
+    // Touching the map hands control back: a flight in progress stops where it is
+    this.camera.cancelFlight()
     this.velocitySamples = []
     this.dragStartTime = performance.now()
     this.dragDistance = 0
